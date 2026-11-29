@@ -28,6 +28,20 @@ The current integrated reconstruction runs COLMAP in CPU mode. It estimates came
 
 Scan photographs are stored on the backend host in the Docker-mounted `./storage/scans` directory. Stop-motion frames remain in the browser's IndexedDB storage.
 
+
+### Soft-body region authoring
+After a mesh-conditioned job completes, open **Soft-body region authoring** below the mesh results. Add one region per flexible part, select its type, and paint the mesh surface by clicking or dragging. Regions are independently colored and can be named and tuned with stiffness, damping, gravity influence and collision-intent settings.
+
+Supported region intents:
+- **Cloth / fabric** — clothing panels, capes, skirts and other foldable surfaces.
+- **Hair / fur strands** — anchored strand-like motion and short dense coats.
+- **Soft accessory** — scarves, floppy ears, dangling fabric and similar parts.
+- **Flexible body part** — tails, tentacles, cheeks and rubbery or fleshy secondary motion.
+
+Painted selections are stored as mesh-local vertex indices against the exact generated GLB job. Use **Save region setup** to persist them on the backend, or **Export region JSON** to keep a portable copy. Each region includes its type, color, selected mesh, vertex mask and initial physical-intent parameters.
+
+This is an authoring/data milestone, not a live physics simulation yet. It does not currently deform the mesh, generate hair strands, pin cloth attachment points, or solve collisions. The saved masks are the input foundation for the next runtime milestone: generating cloth/strand simulation meshes, attaching roots or pinned boundaries to rigid geometry, and simulating secondary motion. Re-run or replace the mesh and the vertex masks must be reviewed/repainted because their indices belong to that specific GLB.
+
 ## Development
 Requirements: Node.js 20+, Python 3.11+.
 
