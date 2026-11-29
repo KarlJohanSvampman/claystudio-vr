@@ -100,3 +100,8 @@ Both paths return a segmented GLB, retain the source GLB and show previews/downl
 **Important limitation:** the saved-scan path creates a new mesh from four photographs. It is not a dense COLMAP surface reconstruction and does not preserve the sparse point cloud's vertices. Tripo's current public mesh endpoints support segmentation and missing-geometry completion, but do **not** expose a general natural-language operation that reshapes arbitrary existing vertices. The hint is used for part identification, not deformation. Prompt-guided geometry changes and painted-region editing remain future work.
 
 Tripo API references: Multi-view to 3D Model, Smart Segmentation and Mesh Part Completion. Mesh Part Completion can fill missing regions on segmented mesh parts, but is not a general-purpose prompt-driven sculpt tool.
+
+
+### Object-focused lighting analysis
+
+The scan preview includes an adjustable rectangular object-analysis region. Position and resize it around the sculpture to reduce background influence. A 3×3 brightness overlay then highlights likely dark/shadowed or clipped-highlight zones within that region, and the lighting baseline can be recalibrated after framing the object. This is a user-defined image region, not automatic foreground segmentation or a calibrated illumination measurement; dark clay, painted details, reflections, and background accidentally included in the box can still affect the result. It does not identify exact surface normals or prove that the key light is overhead.
