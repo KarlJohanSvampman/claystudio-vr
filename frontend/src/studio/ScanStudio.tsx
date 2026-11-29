@@ -6,7 +6,7 @@ type Ring = 'equator' | 'upper'
 type ObjectScale = 'face' | 'head' | 'full_body'
 type LightingStatus = 'calibrating' | 'good' | 'dark' | 'uneven' | 'changing' | 'glare'
 type LightingAssessment = { status: LightingStatus; brightness: number; darkFraction: number; clippedFraction: number; unevenness: number; change: number }
-type ScanManifest = { id: string; name: string; status: string; images: Array<{ filename: string; angle: number; ring: string }>; reconstruction?: { status: string; stage?: string; error?: string; note?: string; completed_at?: string } }
+type ScanManifest = { id: string; name: string; status: string; object_type?: ObjectScale; object_height_mm?: number; images: Array<{ filename: string; angle: number; ring: string }>; reconstruction?: { status: string; stage?: string; error?: string; note?: string; completed_at?: string } }
 type SavedScan = { id: string; name: string; status: string; image_count: number; created_at: string }
 
 export function ScanStudio() {
@@ -91,8 +91,8 @@ export function ScanStudio() {
       setScan(loaded)
       lightingBaselineRef.current = null; lightingSamplesRef.current = 0
       setLighting({ status: 'calibrating', brightness: 0, darkFraction: 0, clippedFraction: 0, unevenness: 0, change: 0 })
-      setObjectScale((loaded as any).object_type ?? 'full_body')
-      setObjectHeightMm((loaded as any).object_height_mm ?? 170)
+      setObjectScale(loaded.object_type ?? 'full_body')
+      setObjectHeightMm(loaded.object_height_mm ?? 170)
       const equator = loaded.images.filter(image => image.ring === 'equator').length
       const upper = loaded.images.filter(image => image.ring === 'upper').length
       const nextRing: Ring = equator < 24 ? 'equator' : 'upper'
