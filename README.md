@@ -7,7 +7,9 @@ A PC-first stop-motion and 3D capture workbench with VR as a spatial interface.
 - FastAPI backend and health endpoint
 - Browser camera access through `getUserMedia`, including selection and hot-plug refresh for external cameras exposed by the browser
 - Stop-motion capture, local IndexedDB storage, timeline, onion skin and playback
-- Guided photogrammetry capture studio with 24 equator views and 12 elevated views
+- Guided photogrammetry capture studio with action-figure-scale profiles (apple-sized face/head and 15–20 cm full figures), 24 equator views and 12 elevated views
+- Live image-based lighting diagnostics for dark regions, uneven illumination, glare and lighting drift
+- Per-image capture metadata for object scale, supported camera settings and lighting assessment
 - CPU-based COLMAP structure-from-motion reconstruction with camera-pose estimation and a colored sparse point cloud
 - Interactive Three.js PLY point-cloud preview and download
 - Scan sessions and uploaded photographs stored under `/storage/scans`
@@ -24,7 +26,11 @@ A PC-first stop-motion and 3D capture workbench with VR as a spatial interface.
 6. Capture at least 12 images before reconstruction (24 equator views plus elevated views are recommended). Select **Build 3D point cloud**. COLMAP extracts features, matches images, estimates camera poses and creates a sparse colored point cloud.
 7. Inspect the point cloud in the embedded 3D viewer or download the PLY file. The original photo set can still be exported as ZIP.
 
-The current integrated reconstruction runs COLMAP in CPU mode. It estimates camera poses and generates a **sparse colored point cloud**. Dense multi-view stereo, a watertight surface mesh and texture atlas are not included yet; those require a dense reconstruction stage and suitable GPU-enabled COLMAP support. The backend Docker image installs COLMAP from Debian Bookworm. Reconstruction jobs run in the FastAPI background task and write logs under each scan's `reconstruction/reconstruction.log`. Reflective, transparent, textureless or moving objects are difficult to reconstruct. Use diffuse lighting, a stable background and roughly 60–80% overlap between adjacent photos. Keep the object stationary while moving the camera; a turntable workflow with a fixed camera needs background masking, which this pipeline does not currently perform.
+The current integrated reconstruction runs COLMAP in CPU mode. It estimates camera poses and generates a **sparse colored point cloud**. Dense multi-view stereo, a watertight surface mesh and texture atlas are not included yet; those require a dense reconstruction stage and suitable GPU-enabled COLMAP support. The backend Docker image installs COLMAP from Debian Bookworm. Reconstruction jobs run in the FastAPI background task and write logs under each scan's `reconstruction/reconstruction.log`. Reflective, transparent, textureless or moving objects are difficult to reconstruct. Use a large diffuse primary light directly above the figure with gentle front fill, a stable background and roughly 60–80% overlap between adjacent photos. The live lighting indicator samples the central image area for low brightness, dark-pixel coverage, uneven brightness, clipped highlights and frame-to-frame brightness changes. It is an image heuristic, not a calibrated lux meter: dark paint, strong texture and background content can trigger false warnings, and it cannot prove the light is physically overhead. Use it as a warning aid, not a guarantee that every surface is visible. Keep the object stationary while moving the camera; a turntable workflow with a fixed camera needs background masking, which this pipeline does not currently perform.
+
+The scan manifest records the selected subject category and measured height. Each photo records the live lighting assessment and camera settings that the browser exposes (for example resolution, zoom or focus distance when supported). These values help document the capture conditions; the current COLMAP pipeline does not yet use the physical dimensions to rescale its reconstruction.
+
+The point-cloud viewer has separate near/far clipping controls. These affect only the virtual 3D viewport and do not move the physical camera or change lens focus.
 
 Scan photographs are stored on the backend host in the Docker-mounted `./storage/scans` directory. Stop-motion frames remain in the browser's IndexedDB storage.
 
