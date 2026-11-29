@@ -1,9 +1,8 @@
 import { Suspense, useEffect, useMemo, useState } from 'react'
-import { Canvas, useLoader } from '@react-three/fiber'
+import { Canvas, useLoader, useThree } from '@react-three/fiber'
 import { Grid, OrbitControls } from '@react-three/drei'
 import { PLYLoader } from 'three/examples/jsm/loaders/PLYLoader'
 import { Vector3, type BufferGeometry, type PerspectiveCamera } from 'three'
-import { useThree } from '@react-three/fiber'
 
 function ClipPlanes({ near, far }: { near: number; far: number }) {
   const camera = useThree(state => state.camera)
