@@ -8,6 +8,7 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
+from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
@@ -25,6 +26,8 @@ ALLOWED_TYPES = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp
 
 class ScanCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
+    object_type: Literal['face', 'head', 'full_body'] = 'full_body'
+    object_height_mm: float = Field(default=170, ge=40, le=250)
 
 
 def _scan_dir(scan_id: str) -> Path:
@@ -55,6 +58,8 @@ def create_scan(payload: ScanCreate):
     manifest = {
         "id": scan_id,
         "name": payload.name.strip(),
+        "object_type": payload.object_type,
+        "object_height_mm": payload.object_height_mm,
         "created_at": datetime.now(timezone.utc).isoformat(),
         "images": [],
         "status": "capturing",
@@ -75,9 +80,18 @@ async def upload_scan_image(
     file: UploadFile = File(...),
     angle: int = Form(..., ge=0, le=359),
     ring: str = Form("equator"),
+    capture_metadata: str = Form("{}"),
 ):
     path = _scan_dir(scan_id)
     manifest = _read_manifest(path)
+    try:
+        capture_info = json.loads(capture_metadata or "{}")
+        if not isinstance(capture_info, dict):
+            raise ValueError("Capture metadata must be an object")
+    except (json.JSONDecodeError, ValueError):
+        raise HTTPException(status_code=400, detail="Invalid capture metadata JSON")
+    if len(capture_metadata) > 12000:
+        raise HTTPException(status_code=413, detail="Capture metadata is too large")
     if manifest.get("status") != "capturing":
         raise HTTPException(status_code=409, detail="This scan is no longer accepting images")
     if ring not in {"equator", "upper"}:
@@ -115,6 +129,7 @@ async def upload_scan_image(
         "quality_warning": "Image may be blurred; keep the camera or object steady." if sharpness < 35 else None,
         "content_type": file.content_type,
         "captured_at": datetime.now(timezone.utc).isoformat(),
+        "capture_metadata": capture_info,
     }
     manifest["images"].append(record)
     manifest["updated_at"] = datetime.now(timezone.utc).isoformat()
