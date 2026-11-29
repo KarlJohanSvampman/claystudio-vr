@@ -1,0 +1,286 @@
+import json
+import os
+import re
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from uuid import uuid4
+
+import httpx
+from fastapi import APIRouter, BackgroundTasks, HTTPException
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+
+router = APIRouter(prefix="/ai-sculpt", tags=["AI sculpting"])
+SCAN_ROOT = Path("/storage/scans")
+JOB_ROOT = Path("/storage/ai-sculpt/jobs")
+TRIPO_BASE = "https://openapi.tripo3d.ai/v3"
+MAX_PROMPT_LENGTH = 1800
+
+
+class SculptJobCreate(BaseModel):
+    scan_id: str = Field(min_length=36, max_length=36)
+    image_filename: str = Field(min_length=1, max_length=180)
+    prompt: str = Field(min_length=5, max_length=MAX_PROMPT_LENGTH)
+    preservation: int = Field(default=75, ge=0, le=100)
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _job_dir(job_id: str) -> Path:
+    if not re.fullmatch(r"[a-f0-9-]{36}", job_id):
+        raise HTTPException(status_code=400, detail="Invalid AI sculpt job id")
+    path = JOB_ROOT / job_id
+    if not path.is_dir():
+        raise HTTPException(status_code=404, detail="AI sculpt job not found")
+    return path
+
+
+def _read_job(path: Path) -> dict:
+    return json.loads((path / "job.json").read_text(encoding="utf-8"))
+
+
+def _write_job(path: Path, job: dict) -> None:
+    job["updated_at"] = _now()
+    (path / "job.json").write_text(json.dumps(job, indent=2), encoding="utf-8")
+
+
+def _headers() -> dict:
+    key = os.getenv("TRIPO_API_KEY", "").strip()
+    if not key:
+        raise RuntimeError("TRIPO_API_KEY is not configured. Add it to the backend environment and restart the API.")
+    return {"Authorization": f"Bearer {key}"}
+
+
+def _api_json(client: httpx.Client, method: str, endpoint: str, **kwargs) -> dict:
+    response = client.request(method, f"{TRIPO_BASE}{endpoint}", headers=_headers(), **kwargs)
+    try:
+        payload = response.json()
+    except ValueError:
+        payload = {}
+    if response.is_error or (isinstance(payload, dict) and payload.get("code", 0) not in (0, None)):
+        detail = payload.get("message") or payload.get("detail") or response.text[:500] or f"Tripo request failed ({response.status_code})"
+        raise RuntimeError(str(detail))
+    return payload.get("data", payload)
+
+
+def _upload_image(client: httpx.Client, image_path: Path) -> str:
+    mime = "image/jpeg" if image_path.suffix.lower() in {".jpg", ".jpeg"} else "image/png"
+    with image_path.open("rb") as source:
+        data = _api_json(client, "POST", "/files", files={"file": (image_path.name, source, mime)})
+    token = data.get("file_token")
+    if not token:
+        raise RuntimeError("Tripo did not return a file token for the source image.")
+    return token
+
+
+def _create_task(client: httpx.Client, endpoint: str, payload: dict) -> str:
+    data = _api_json(client, "POST", endpoint, json=payload)
+    task_id = data.get("task_id")
+    if not task_id:
+        raise RuntimeError(f"Tripo did not return a task id for {endpoint}.")
+    return task_id
+
+
+def _wait_task(client: httpx.Client, task_id: str, path: Path, job: dict, stage: str, base_progress: int, span: int) -> dict:
+    deadline = time.monotonic() + 1200
+    while time.monotonic() < deadline:
+        data = _api_json(client, "GET", f"/tasks/{task_id}")
+        status = str(data.get("status", "unknown")).lower()
+        progress = max(0, min(100, int(data.get("progress") or 0)))
+        job["stage"] = stage
+        job["progress"] = min(95, base_progress + int(span * progress / 100))
+        job["provider_status"] = status
+        job["provider_task_id"] = task_id
+        _write_job(path, job)
+        if status == "success":
+            return data
+        if status in {"failed", "cancelled", "banned", "expired"}:
+            raise RuntimeError(data.get("error_message") or f"Tripo task {status}.")
+        time.sleep(4)
+    raise RuntimeError(f"Timed out while waiting for Tripo stage: {stage}.")
+
+
+def _run_pipeline(job_id: str, scan_id: str, image_filename: str, prompt: str, preservation: int) -> None:
+    path = JOB_ROOT / job_id
+    job = json.loads((path / "job.json").read_text(encoding="utf-8"))
+    try:
+        if not re.fullmatch(r"[a-f0-9-]{36}", scan_id):
+            raise RuntimeError("Invalid source scan id.")
+        source_dir = SCAN_ROOT / scan_id / "images"
+        source_path = source_dir / Path(image_filename).name
+        if not source_path.is_file() or source_path.parent != source_dir:
+            raise RuntimeError("The selected source photograph is no longer available.")
+
+        with httpx.Client(timeout=httpx.Timeout(120.0, connect=30.0), follow_redirects=True) as client:
+            job["stage"] = "Uploading source photograph"
+            job["progress"] = 5
+            _write_job(path, job)
+            source_token = _upload_image(client, source_path)
+
+            if preservation >= 80:
+                guidance = "Preserve the original sculpture's silhouette, overall proportions, pose, and recognizable structure as closely as possible. Make only the requested changes and details."
+            elif preservation >= 45:
+                guidance = "Keep the main silhouette, pose, and proportions recognizable, while allowing meaningful shape changes required by the description."
+            else:
+                guidance = "Treat the original sculpture as loose inspiration. You may substantially redesign its silhouette and proportions while retaining a recognizable connection to the source."
+
+            edit_prompt = f"{prompt.strip()}\n\nShape preservation: {guidance} Create one complete, isolated 3D subject on a clean, neutral background. Keep the whole subject visible."
+            job["stage"] = "Interpreting prompt and reshaping reference"
+            job["progress"] = 10
+            _write_job(path, job)
+            edit_id = _create_task(client, "/generation/image-to-image", {
+                "input": source_token,
+                "prompt": edit_prompt,
+                "model": "chat_image_2.5_sunburst",
+                "size": "2048x2048",
+                "output_format": "png",
+            })
+            edited = _wait_task(client, edit_id, path, job, "Reshaping reference image", 10, 25)
+            edited_url = (edited.get("output") or {}).get("generated_image_url")
+            if not edited_url:
+                raise RuntimeError("The image-editing task completed without a generated image.")
+            image_response = client.get(edited_url)
+            image_response.raise_for_status()
+            edited_path = path / "edited-reference.png"
+            edited_path.write_bytes(image_response.content)
+            job["edited_reference"] = True
+            _write_job(path, job)
+
+            job["stage"] = "Uploading transformed reference"
+            job["progress"] = 38
+            _write_job(path, job)
+            edited_token = _upload_image(client, edited_path)
+
+            multiview_id = _create_task(client, "/generation/image-to-multiview", {"input": edited_token})
+            multiview = _wait_task(client, multiview_id, path, job, "Creating consistent views", 40, 20)
+            views = (multiview.get("output") or {}).get("generate_multiview_image") or {}
+            required = ["front_view_url", "left_view_url", "back_view_url", "right_view_url"]
+            if not views.get("front_view_url") or not views.get("left_view_url"):
+                raise RuntimeError("Tripo could not create the required front and side views.")
+            inputs = []
+            for key, view_key in zip(required, ["front", "left", "back", "right"]):
+                if views.get(key):
+                    inputs.append({view_key: views[key]})
+
+            model_id = _create_task(client, "/generation/multiview-to-model", {
+                "inputs": inputs,
+                "model": "v3.1-20260211",
+                "texture": True,
+                "pbr": True,
+                "face_limit": 100000,
+            })
+            model_task = _wait_task(client, model_id, path, job, "Building the 3D mesh", 62, 33)
+            model_url = (model_task.get("output") or {}).get("model_url")
+            if not model_url:
+                raise RuntimeError("The 3D generation task completed without a model URL.")
+            model_response = client.get(model_url)
+            model_response.raise_for_status()
+            (path / "generated-model.glb").write_bytes(model_response.content)
+
+        job["status"] = "complete"
+        job["stage"] = "3D model ready"
+        job["progress"] = 100
+        job["completed_at"] = _now()
+        job["model_file"] = "generated-model.glb"
+        job["note"] = "Generated from an AI-edited view of the scan. This is a new reconstruction, not a vertex-preserving deformation of the original scan mesh."
+        _write_job(path, job)
+    except Exception as error:
+        job["status"] = "failed"
+        job["stage"] = "Generation failed"
+        job["error"] = str(error)[:1200]
+        _write_job(path, job)
+
+
+@router.get("/scans")
+def list_sculpt_sources():
+    SCAN_ROOT.mkdir(parents=True, exist_ok=True)
+    results = []
+    for manifest_path in SCAN_ROOT.glob("*/manifest.json"):
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            images = [
+                {"filename": image["filename"], "angle": image.get("angle", 0), "ring": image.get("ring", "equator"), "captured_at": image.get("captured_at")}
+                for image in manifest.get("images", [])
+                if isinstance(image.get("filename"), str)
+            ]
+            if images:
+                results.append({"id": manifest["id"], "name": manifest.get("name", "Untitled scan"), "status": manifest.get("status", "capturing"), "images": images})
+        except (OSError, ValueError, KeyError):
+            continue
+    return sorted(results, key=lambda item: item["name"].lower())
+
+
+@router.get("/scans/{scan_id}/images/{filename}")
+def get_sculpt_source_image(scan_id: str, filename: str):
+    if not re.fullmatch(r"[a-f0-9-]{36}", scan_id):
+        raise HTTPException(status_code=400, detail="Invalid scan id")
+    manifest_path = SCAN_ROOT / scan_id / "manifest.json"
+    if not manifest_path.is_file():
+        raise HTTPException(status_code=404, detail="Scan not found")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    allowed = {item.get("filename") for item in manifest.get("images", [])}
+    if filename not in allowed:
+        raise HTTPException(status_code=404, detail="Image is not part of this scan")
+    image_path = SCAN_ROOT / scan_id / "images" / filename
+    if not image_path.is_file():
+        raise HTTPException(status_code=404, detail="Scan image not found")
+    return FileResponse(image_path)
+
+
+@router.post("/jobs", status_code=202)
+def create_sculpt_job(payload: SculptJobCreate, background_tasks: BackgroundTasks):
+    if not os.getenv("TRIPO_API_KEY", "").strip():
+        raise HTTPException(status_code=503, detail="AI sculpting is not configured yet. Set TRIPO_API_KEY in the backend environment.")
+    if not re.fullmatch(r"[a-f0-9-]{36}", payload.scan_id):
+        raise HTTPException(status_code=400, detail="Invalid scan id")
+    manifest_path = SCAN_ROOT / payload.scan_id / "manifest.json"
+    if not manifest_path.is_file():
+        raise HTTPException(status_code=404, detail="Source scan not found")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    allowed = {item.get("filename") for item in manifest.get("images", [])}
+    if payload.image_filename not in allowed:
+        raise HTTPException(status_code=400, detail="Choose a photograph from the selected scan")
+    job_id = str(uuid4())
+    path = JOB_ROOT / job_id
+    path.mkdir(parents=True, exist_ok=False)
+    job = {
+        "id": job_id, "status": "queued", "stage": "Waiting for AI worker", "progress": 0,
+        "scan_id": payload.scan_id, "source_image": payload.image_filename,
+        "prompt": payload.prompt.strip(), "preservation": payload.preservation,
+        "created_at": _now(), "updated_at": _now(),
+    }
+    _write_job(path, job)
+    background_tasks.add_task(_run_pipeline, job_id, payload.scan_id, payload.image_filename, payload.prompt, payload.preservation)
+    return job
+
+
+@router.get("/jobs/{job_id}")
+def get_sculpt_job(job_id: str):
+    return _read_job(_job_dir(job_id))
+
+
+@router.get("/jobs/{job_id}/model")
+def get_sculpt_model(job_id: str):
+    path = _job_dir(job_id)
+    job = _read_job(path)
+    if job.get("status") != "complete":
+        raise HTTPException(status_code=409, detail="Generated model is not ready")
+    model_path = path / "generated-model.glb"
+    if not model_path.is_file():
+        raise HTTPException(status_code=404, detail="Generated model file is missing")
+    return FileResponse(model_path, media_type="model/gltf-binary", filename="claystudio-ai-sculpt.glb")
+
+
+@router.get("/jobs/{job_id}/reference")
+def get_sculpt_reference(job_id: str):
+    path = _job_dir(job_id)
+    job = _read_job(path)
+    if not job.get("edited_reference"):
+        raise HTTPException(status_code=404, detail="Edited reference is not ready")
+    image_path = path / "edited-reference.png"
+    if not image_path.is_file():
+        raise HTTPException(status_code=404, detail="Edited reference is missing")
+    return FileResponse(image_path, media_type="image/png")
