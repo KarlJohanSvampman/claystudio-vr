@@ -60,6 +60,11 @@ export function SoftBodyAuthoring({ jobId, modelUrl }: { jobId: string; modelUrl
 
   function paint(meshKey: string, indices: number[]) {
     if (!activeId) return
+    const currentRegion = regions.find(region => region.id === activeId)
+    if (currentRegion?.mesh_key && currentRegion.mesh_key !== meshKey) {
+      setMessage('A region is bound to one mesh object. Add another region to paint a separate mesh part.')
+      return
+    }
     setRegions(current => current.map(region => {
       if (region.id !== activeId) return region
       const combined = new Set(region.vertex_indices)
