@@ -209,7 +209,7 @@ export function ScanStudio() {
   function recalibrateLighting() {
     lightingBaselineRef.current = null
     lightingSamplesRef.current = 0
-    const reset: LightingAssessment = { status: 'calibrating', brightness: 0, darkFraction: 0, clippedFraction: 0, unevenness: 0, change: 0 }
+    const reset: LightingAssessment = { status: 'calibrating', brightness: 0, darkFraction: 0, clippedFraction: 0, unevenness: 0, change: 0, darkestZone: 'centre' }
     lightingAssessmentRef.current = reset
     setLighting(reset)
   }
