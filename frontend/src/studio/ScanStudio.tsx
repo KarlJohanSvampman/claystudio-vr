@@ -106,9 +106,10 @@ export function ScanStudio() {
       setObjectHeightMm(loaded.object_height_mm ?? 170)
       const equator = loaded.images.filter(image => image.ring === 'equator').length
       const upper = loaded.images.filter(image => image.ring === 'upper').length
-      const nextRing: Ring = equator < 24 ? 'equator' : 'upper'
+      const backgrounds = loaded.background_images?.filter(image => image.ring === 'equator').length ?? 0
+      const nextRing: Ring = loadedMode === 'turntable' ? 'equator' : equator < 24 ? 'equator' : 'upper'
       setRing(nextRing)
-      setStep(nextRing === 'equator' ? equator % 24 : upper % 12)
+      setStep(loadedMode === 'turntable' ? (loaded.background_images?.length ?? 0) < 24 ? backgrounds % 24 : equator % 24 : nextRing === 'equator' ? equator % 24 : upper % 12)
       setMessage(loadedMode === 'turntable' ? 'Turntable scan reopened. Keep the camera fixed; capture any missing empty-platform references before the object pass.' : 'Saved scan reopened. Continue capturing or export the photo set.')
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not reopen scan')
