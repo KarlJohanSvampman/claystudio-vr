@@ -617,3 +617,53 @@ def create_scan_mesh_job(payload: ScanMeshJobCreate, background_tasks: Backgroun
     _write_job(path, job)
     background_tasks.add_task(_run_scan_mesh_job, job_id, payload.scan_id, views, payload.prompt.strip())
     return job
+
+
+# Soft-body authoring metadata. These masks bind vertex selections on the
+# generated GLB to future cloth, hair, fur, and secondary-motion solvers.
+from typing import Literal
+
+
+class SoftBodyRegion(BaseModel):
+    id: str = Field(min_length=1, max_length=80)
+    name: str = Field(min_length=1, max_length=100)
+    kind: Literal["cloth", "hair", "fur", "soft_accessory", "flexible"]
+    color: str = Field(pattern=r"^#[0-9a-fA-F]{6}$")
+    mesh_key: str = Field(min_length=1, max_length=180)
+    vertex_indices: list[int] = Field(default_factory=list, max_length=200000)
+    stiffness: int = Field(default=35, ge=0, le=100)
+    damping: int = Field(default=45, ge=0, le=100)
+    gravity: int = Field(default=70, ge=0, le=100)
+    collision: bool = True
+
+
+class SoftBodyRegionsPayload(BaseModel):
+    regions: list[SoftBodyRegion] = Field(default_factory=list, max_length=100)
+
+
+@router.get("/mesh-jobs/{job_id}/soft-body-regions")
+def get_soft_body_regions(job_id: str):
+    path = _job_dir(job_id)
+    regions_path = path / "soft-body-regions.json"
+    if not regions_path.is_file():
+        return {"regions": []}
+    try:
+        return json.loads(regions_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise HTTPException(status_code=500, detail="Saved soft-body region data is unreadable")
+
+
+@router.put("/mesh-jobs/{job_id}/soft-body-regions")
+def save_soft_body_regions(job_id: str, payload: SoftBodyRegionsPayload):
+    path = _job_dir(job_id)
+    total_vertices = sum(len(region.vertex_indices) for region in payload.regions)
+    if total_vertices > 500000:
+        raise HTTPException(status_code=413, detail="Soft-body region selection exceeds the 500,000 vertex limit.")
+    for region in payload.regions:
+        if len(set(region.vertex_indices)) != len(region.vertex_indices):
+            raise HTTPException(status_code=400, detail=f"Region '{region.name}' contains duplicate vertex indices.")
+    regions_path = path / "soft-body-regions.json"
+    temporary_path = path / "soft-body-regions.json.tmp"
+    temporary_path.write_text(payload.model_dump_json(indent=2), encoding="utf-8")
+    temporary_path.replace(regions_path)
+    return {"saved": True, "region_count": len(payload.regions), "vertex_count": total_vertices}
