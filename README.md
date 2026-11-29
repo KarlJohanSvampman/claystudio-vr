@@ -56,3 +56,15 @@ From the repository root:
 docker compose up --build
 ```
 Open http://localhost:5173.
+
+
+### AI Sculpting workflow
+1. Capture a clay sculpture in **3D Scan** and save a set of overlapping photographs.
+2. Open **AI Sculpt** and choose the scan plus a clear front or three-quarter photograph.
+3. Describe the desired transformation in natural language and set the shape-preservation guidance.
+4. Start generation. The backend uploads the reference image to Tripo, uses its image-editing model to interpret the prompt, generates consistent multi-view images, then reconstructs a textured GLB model.
+5. Inspect the result in the embedded 3D viewer and download the GLB. The original scan and photographs are never overwritten.
+
+AI Sculpting requires a Tripo API key. Copy .env.example to .env, set TRIPO_API_KEY to your own key, then rebuild/restart the stack with docker compose up --build. Keep the key private and do not commit .env.
+
+**Important limitation:** this first implementation is an image-guided reconstruction pipeline, not direct mesh-conditioned sculpting. The current COLMAP scan output is a sparse point cloud, not a watertight mesh. The AI edits one selected scan photograph, creates synthetic consistent views and builds a new mesh from those views. The preservation control guides the image-editing model but cannot guarantee exact geometry or preserve the original scan vertices. Direct mesh editing and spatially localized brush guidance remain future work.
