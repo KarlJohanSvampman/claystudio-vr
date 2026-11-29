@@ -68,3 +68,11 @@ Open http://localhost:5173.
 AI Sculpting requires a Tripo API key. Copy .env.example to .env, set TRIPO_API_KEY to your own key, then rebuild/restart the stack with docker compose up --build. Keep the key private and do not commit .env.
 
 **Important limitation:** this first implementation is an image-guided reconstruction pipeline, not direct mesh-conditioned sculpting. The current COLMAP scan output is a sparse point cloud, not a watertight mesh. The AI edits one selected scan photograph, creates synthetic consistent views and builds a new mesh from those views. The preservation control guides the image-editing model but cannot guarantee exact geometry or preserve the original scan vertices. Direct mesh editing and spatially localized brush guidance remain future work.
+
+
+### Geometry-first AI mesh workflow (new foundation)
+The **AI Sculpt → Mesh-conditioned workflow** accepts an existing binary GLB mesh (up to 150 MB). It uploads the actual geometry to Tripo's mesh smart-segmentation API, with the user's hint used to identify relevant semantic parts, and returns a segmented GLB plus the original source. Both files are retained in the AI job storage.
+
+This is the first geometry-conditioned step: it operates on a real mesh rather than reconstructing from a single photograph. The Tripo smart-segmentation endpoint currently identifies and separates parts; it does **not** provide a general natural-language vertex-deformation operation. The hint is used for part identification, not to reshape the sculpture. Prompt-guided geometry changes and painted-region editing are still future work. The Tripo API key is sent only from the backend; the source GLB and prompt are uploaded to Tripo's cloud service for processing.
+
+Tripo API references: Mesh Smart Segmentation and Mesh Part Completion. The latter can complete missing regions on segmented mesh parts, but is not a general-purpose prompt-driven sculpt tool.
