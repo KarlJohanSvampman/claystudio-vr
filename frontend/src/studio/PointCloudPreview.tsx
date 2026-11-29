@@ -41,8 +41,8 @@ export function PointCloudPreview({ url }: { url: string }) {
   const [far, setFar] = useState(100)
   return <div className="point-cloud-preview-wrap">
     <div className="clip-plane-controls">
-      <label>Near <input type="number" min="0.001" max="10" step="0.01" value={near} onChange={event => setNear(Math.max(0.001, Math.min(10, Number(event.target.value) || 0.001)))}/></label>
-      <label>Far <input type="number" min="0.1" max="10000" step="1" value={far} onChange={event => setFar(Math.max(0.1, Math.min(10000, Number(event.target.value) || 100)))}/></label>
+      <label>Near <input type="number" min="0.001" max="10" step="0.01" value={near} onChange={event => setNear(Math.min(far - 0.01, Math.max(0.001, Math.min(10, Number(event.target.value) || 0.001))))}/></label>
+      <label>Far <input type="number" min="0.1" max="10000" step="1" value={far} onChange={event => setFar(Math.max(near + 0.01, Math.min(10000, Number(event.target.value) || 100)))}/></label>
       <small>3D viewer clipping only · not physical camera focus or distance</small>
     </div>
     <div className="point-cloud-preview">
