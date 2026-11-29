@@ -39,7 +39,7 @@ export function AISculptStudio() {
       setScans(sourceScans)
       setScanId(sourceScans[0]?.id ?? '')
       setImageFilename(sourceScans[0]?.images?.[0]?.filename ?? '')
-      setApiConfigured(Boolean(health.tripo_available))
+      setApiConfigured(Boolean((health as { tripo_available?: boolean }).tripo_available))
     }).catch(() => { if (active) setError('Could not connect to the ClayStudio API.') })
     return () => { active = false }
   }, [])
