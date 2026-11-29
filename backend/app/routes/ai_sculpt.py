@@ -6,7 +6,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
+import cv2
 import httpx
+import numpy as np
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
@@ -107,18 +109,33 @@ def _run_pipeline(job_id: str, scan_id: str, image_filename: str, prompt: str, p
     path = JOB_ROOT / job_id
     job = json.loads((path / "job.json").read_text(encoding="utf-8"))
     try:
+        job["status"] = "running"
+        job["stage"] = "Preparing source photograph"
+        _write_job(path, job)
         if not re.fullmatch(r"[a-f0-9-]{36}", scan_id):
             raise RuntimeError("Invalid source scan id.")
         source_dir = SCAN_ROOT / scan_id / "images"
         source_path = source_dir / Path(image_filename).name
         if not source_path.is_file() or source_path.parent != source_dir:
             raise RuntimeError("The selected source photograph is no longer available.")
+        upload_source_path = source_path
+        if source_path.suffix.lower() == ".webp" or source_path.stat().st_size > 20 * 1024 * 1024:
+            decoded = cv2.imdecode(np.fromfile(str(source_path), dtype=np.uint8), cv2.IMREAD_COLOR)
+            if decoded is None:
+                raise RuntimeError("Could not decode the selected scan photograph for AI upload.")
+            encoded_ok, encoded = cv2.imencode(".jpg", decoded, [int(cv2.IMWRITE_JPEG_QUALITY), 88])
+            if not encoded_ok:
+                raise RuntimeError("Could not prepare the selected scan photograph for AI upload.")
+            upload_source_path = path / "source-reference.jpg"
+            upload_source_path.write_bytes(encoded.tobytes())
+        if upload_source_path.stat().st_size > 20 * 1024 * 1024:
+            raise RuntimeError("The selected photograph is too large for the AI provider upload limit.")
 
         with httpx.Client(timeout=httpx.Timeout(120.0, connect=30.0), follow_redirects=True) as client:
             job["stage"] = "Uploading source photograph"
             job["progress"] = 5
             _write_job(path, job)
-            source_token = _upload_image(client, source_path)
+            source_token = _upload_image(client, upload_source_path)
 
             if preservation >= 80:
                 guidance = "Preserve the original sculpture's silhouette, overall proportions, pose, and recognizable structure as closely as possible. Make only the requested changes and details."
