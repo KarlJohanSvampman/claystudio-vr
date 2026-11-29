@@ -219,7 +219,12 @@ async def upload_scan_image(
 def complete_scan(scan_id: str):
     path = _scan_dir(scan_id)
     manifest = _read_manifest(path)
-    if len(manifest["images"]) < 8:
+    if manifest.get("capture_mode") == "turntable":
+        background_angles = {item["angle"] for item in manifest.get("background_images", []) if item.get("ring") == "equator"}
+        object_angles = {item["angle"] for item in manifest["images"] if item.get("ring") == "equator"}
+        if len(background_angles) < 24 or len(object_angles) < 24:
+            raise HTTPException(status_code=400, detail="Turntable scans require all 24 empty-platform references and 24 matching object views")
+    elif len(manifest["images"]) < 8:
         raise HTTPException(status_code=400, detail="Capture at least 8 overlapping images before completing a scan")
     manifest["status"] = "capture_complete"
     manifest["completed_at"] = datetime.now(timezone.utc).isoformat()
