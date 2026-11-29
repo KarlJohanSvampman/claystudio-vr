@@ -205,6 +205,14 @@ export function ScanStudio() {
     return () => window.clearInterval(timer)
   }, [cameraReady])
 
+  function recalibrateLighting() {
+    lightingBaselineRef.current = null
+    lightingSamplesRef.current = 0
+    const reset: LightingAssessment = { status: 'calibrating', brightness: 0, darkFraction: 0, clippedFraction: 0, unevenness: 0, change: 0 }
+    lightingAssessmentRef.current = reset
+    setLighting(reset)
+  }
+
   async function captureView() {
     const video = videoRef.current
     if (!scan || !video || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !video.videoWidth) return
@@ -350,7 +358,7 @@ export function ScanStudio() {
           <div className="lighting-readout">
             <strong>Lighting check</strong>
             <span>{lighting.status === 'good' ? 'Stable exposure and no strong dark-region warning.' : lighting.status === 'calibrating' ? 'Hold the camera steady while exposure is sampled.' : lighting.status === 'dark' ? 'Possible under-lit or shadowed areas. Add diffuse overhead light and a soft front fill.' : lighting.status === 'glare' ? 'Bright clipped regions detected. Diffuse or reduce the light.' : lighting.status === 'changing' ? 'Brightness is drifting between frames. Lock exposure/white balance if your camera supports it.' : 'Uneven brightness detected. Check for side shadows and illuminate from above.'}</span>
-            <small>Approximate image analysis, not a light meter. Keep the main diffuse light directly above the figure; use gentle front fill to reveal the face and underside.</small>
+            <small>Approximate image analysis, not a light meter. Keep the main diffuse light directly above the figure; use gentle front fill to reveal the face and underside. Dark paint or texture can cause false warnings.</small><button type="button" className="lighting-recalibrate" onClick={recalibrateLighting}>Recalibrate lighting baseline</button>
           </div>
           <div className="camera-actions">
             {cameraReady
@@ -373,7 +381,7 @@ export function ScanStudio() {
             <div className="angle-wheel-center"><strong>{totalCount}</strong><small>PHOTOS</small></div>
           </div>
           <p className="muted scan-instruction">{message}</p>
-          <div className="scan-tips"><strong>For a good reconstruction</strong><ul><li>Use a large diffuse key light directly above the figure, with gentle front fill; avoid hard side shadows.</li><li>Keep exposure, white balance and lights fixed for the entire photo set. Watch the live lighting indicator.</li><li>Choose a matte object with visible surface texture.</li><li>Keep the object stationary; move the camera around it and avoid changing zoom.</li><li>Overlap adjacent views by roughly 60–80%.</li><li>Use a plain, non-reflective background.</li></ul></div>
+          <div className="scan-tips"><strong>For a good reconstruction</strong><ul><li>Use a large diffuse key light directly above the figure, with gentle front fill; avoid hard side shadows.</li><li>Keep exposure, white balance and lights fixed for the entire photo set. Watch the live lighting indicator.</li><li>Choose a matte object with visible surface texture.</li><li>Keep the object stationary; move the camera around it and avoid changing zoom.</li><li>Keep the figure filling most of the frame without cropping it; move closer for apple-sized face/head details and use a macro-capable lens if needed.</li><li>Overlap adjacent views by roughly 60–80%.</li><li>Use a plain, non-reflective background.</li></ul></div>
           <div className="scan-footer-actions">
             <button className="secondary-button" onClick={completeScan} disabled={busy || totalCount < 8 || scan.status !== 'capturing'}>Finish photo set</button>
             <button className="capture-button" onClick={exportScan} disabled={busy || totalCount === 0}>Export photos (.zip)</button>
