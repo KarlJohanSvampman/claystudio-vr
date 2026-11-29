@@ -248,3 +248,11 @@
 .object-region-controls p{margin:5px 0 10px;color:#9da7b0;font-size:9px;line-height:1.5}
 .object-region-controls label{display:grid;grid-template-columns:130px 1fr;align-items:center;gap:10px;margin:7px 0;color:#b9c1c8;font-size:9px}
 .object-region-controls input{width:100%;accent-color:#d29470}
+
+
+.turntable-phase-card{margin:12px 0;padding:13px;border:1px solid #6c5544;border-radius:7px;background:linear-gradient(145deg,#29221f,#1b2025);color:#e6ded6}
+.turntable-phase-card>p{margin:10px 0;color:#b9b1aa;font-size:10px;line-height:1.55}
+.turntable-phase-tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:10px}
+.turntable-phase-tabs span{padding:7px 8px;border:1px solid #4b4541;border-radius:4px;color:#8e8984;font-size:9px;text-align:center}
+.turntable-phase-tabs span.active{border-color:#d19a70;background:#d19a701c;color:#f0c39e}
+.turntable-phase-card .capture-button,.turntable-phase-card .secondary-button{width:100%;margin-top:8px}
