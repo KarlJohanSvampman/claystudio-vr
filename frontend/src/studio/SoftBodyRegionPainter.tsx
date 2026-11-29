@@ -105,7 +105,7 @@ export function SoftBodyRegionPainter(props: Props) {
           <Center><PaintableScene {...props}/></Center>
         </Bounds>
       </Suspense>
-      <OrbitControls makeDefault />
+      <OrbitControls makeDefault enableRotate={!props.activeRegionId} />
     </Canvas>
     <span className="point-cloud-label">PAINT SURFACE REGIONS · DRAG TO ORBIT · SCROLL TO ZOOM</span>
   </div>
