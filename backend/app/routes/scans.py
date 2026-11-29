@@ -26,6 +26,7 @@ ALLOWED_TYPES = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp
 
 class ScanCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
+    capture_mode: Literal['camera_orbit', 'turntable'] = 'camera_orbit'
     object_type: Literal['face', 'head', 'full_body'] = 'full_body'
     object_height_mm: float = Field(default=170, ge=40, le=250)
 
@@ -58,6 +59,8 @@ def create_scan(payload: ScanCreate):
     manifest = {
         "id": scan_id,
         "name": payload.name.strip(),
+        "capture_mode": payload.capture_mode,
+        "background_images": [],
         "object_type": payload.object_type,
         "object_height_mm": payload.object_height_mm,
         "created_at": datetime.now(timezone.utc).isoformat(),
@@ -72,6 +75,51 @@ def create_scan(payload: ScanCreate):
 @router.get("/{scan_id}")
 def get_scan(scan_id: str):
     return _read_manifest(_scan_dir(scan_id))
+
+
+@router.post("/{scan_id}/background-images")
+async def upload_turntable_background(
+    scan_id: str,
+    file: UploadFile = File(...),
+    angle: int = Form(..., ge=0, le=359),
+    ring: str = Form("equator"),
+):
+    path = _scan_dir(scan_id)
+    manifest = _read_manifest(path)
+    if manifest.get("capture_mode") != "turntable":
+        raise HTTPException(status_code=409, detail="Background references are only used by turntable scans")
+    if manifest.get("status") != "capturing":
+        raise HTTPException(status_code=409, detail="This scan is no longer accepting images")
+    if ring not in {"equator", "upper"}:
+        raise HTTPException(status_code=400, detail="Ring must be equator or upper")
+    if file.content_type not in ALLOWED_TYPES:
+        raise HTTPException(status_code=415, detail="Use JPEG, PNG or WebP images")
+    content = await file.read(MAX_FILE_BYTES + 1)
+    if len(content) > MAX_FILE_BYTES:
+        raise HTTPException(status_code=413, detail="Image exceeds the 25 MB limit")
+    decoded = cv2.imdecode(np.frombuffer(content, dtype=np.uint8), cv2.IMREAD_COLOR)
+    if decoded is None or decoded.shape[1] < 320 or decoded.shape[0] < 240:
+        raise HTTPException(status_code=400, detail="Background image must be readable and at least 320 x 240 pixels")
+    backgrounds_dir = path / "backgrounds"
+    backgrounds_dir.mkdir(parents=True, exist_ok=True)
+    existing = next((item for item in manifest.get("background_images", []) if item["angle"] == angle and item["ring"] == ring), None)
+    if existing:
+        (backgrounds_dir / existing["filename"]).unlink(missing_ok=True)
+        manifest["background_images"].remove(existing)
+    filename = f"background_{ring}_{angle:03d}.jpg"
+    target = backgrounds_dir / filename
+    if file.content_type == "image/png":
+        filename = f"background_{ring}_{angle:03d}.png"
+        target = backgrounds_dir / filename
+    elif file.content_type == "image/webp":
+        filename = f"background_{ring}_{angle:03d}.webp"
+        target = backgrounds_dir / filename
+    target.write_bytes(content)
+    record = {"filename": filename, "angle": angle, "ring": ring, "width": int(decoded.shape[1]), "height": int(decoded.shape[0]), "captured_at": datetime.now(timezone.utc).isoformat()}
+    manifest.setdefault("background_images", []).append(record)
+    manifest["updated_at"] = datetime.now(timezone.utc).isoformat()
+    _write_manifest(path, manifest)
+    return {"background": record, "background_count": len(manifest["background_images"])}
 
 
 @router.post("/{scan_id}/images")
@@ -113,13 +161,43 @@ async def upload_scan_image(
     if width < 320 or height < 240:
         raise HTTPException(status_code=400, detail="Scan images must be at least 320 x 240 pixels")
     sharpness = round(float(cv2.Laplacian(cv2.cvtColor(decoded, cv2.COLOR_BGR2GRAY), cv2.CV_64F).var()), 2)
+    generated_mask = None
+    foreground_fraction = None
+    if manifest.get("capture_mode") == "turntable":
+        background = next((item for item in manifest.get("background_images", []) if item["angle"] == angle and item["ring"] == ring), None)
+        if not background:
+            raise HTTPException(status_code=409, detail=f"Capture the empty-platform background at {angle} degrees before photographing the object")
+        background_path = path / "backgrounds" / background["filename"]
+        reference = cv2.imread(str(background_path), cv2.IMREAD_COLOR)
+        if reference is None or reference.shape != decoded.shape:
+            raise HTTPException(status_code=409, detail="Background reference dimensions do not match this camera frame. Keep camera resolution and framing unchanged.")
+        difference = cv2.absdiff(decoded, reference)
+        gray_difference = cv2.cvtColor(difference, cv2.COLOR_BGR2GRAY)
+        gray_difference = cv2.GaussianBlur(gray_difference, (5, 5), 0)
+        _, mask = cv2.threshold(gray_difference, 22, 255, cv2.THRESH_BINARY)
+        kernel = np.ones((5, 5), np.uint8)
+        mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel, iterations=2)
+        mask = cv2.dilate(mask, np.ones((7, 7), np.uint8), iterations=1)
+        foreground_fraction = float(np.count_nonzero(mask)) / float(mask.size)
+        if foreground_fraction < 0.002 or foreground_fraction > 0.92:
+            raise HTTPException(status_code=422, detail="Foreground mask looks unreliable. Check that the object is visible and the platform/background has not moved, then recapture this angle.")
+        generated_mask = mask
 
     image_id = str(uuid4())
     filename = f"{len(manifest['images']) + 1:03d}_{ring}_{angle:03d}_{image_id[:8]}{suffix}"
     image_path = path / "images" / filename
     image_path.write_bytes(content)
+    mask_filename = None
+    if generated_mask is not None:
+        masks_dir = path / "masks"
+        masks_dir.mkdir(parents=True, exist_ok=True)
+        mask_filename = filename + ".png"
+        if not cv2.imwrite(str(masks_dir / mask_filename), generated_mask):
+            raise HTTPException(status_code=500, detail="Could not save turntable foreground mask")
     record = {
         "filename": filename,
+        "mask_filename": mask_filename,
+        "foreground_fraction": round(foreground_fraction, 4) if foreground_fraction is not None else None,
         "angle": angle,
         "ring": ring,
         "bytes": len(content),
@@ -193,13 +271,16 @@ def _run_colmap(scan_id: str) -> None:
         sparse_dir.mkdir(parents=True, exist_ok=True)
         database = work_dir / "database.db"
         log_path = work_dir / "reconstruction.log"
+        feature_command = [
+            binary, "feature_extractor", "--database_path", str(database),
+            "--image_path", str(images_dir), "--ImageReader.single_camera", "1",
+            "--FeatureExtraction.use_gpu", "0",
+            "--SiftExtraction.max_num_features", "8192",
+        ]
+        if manifest.get("capture_mode") == "turntable":
+            feature_command.extend(["--ImageReader.mask_path", str(path / "masks")])
         commands = [
-            ("Feature extraction", [
-                binary, "feature_extractor", "--database_path", str(database),
-                "--image_path", str(images_dir), "--ImageReader.single_camera", "1",
-                "--FeatureExtraction.use_gpu", "0",
-                "--SiftExtraction.max_num_features", "8192",
-            ]),
+            ("Feature extraction", feature_command),
             ("Feature matching", [
                 binary, "exhaustive_matcher", "--database_path", str(database),
                 "--FeatureMatching.use_gpu", "0",
