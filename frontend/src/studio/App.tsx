@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { StudioViewport } from './StudioViewport'
 import { ScanStudio } from './ScanStudio'
+import { AISculptStudio } from './AISculptStudio'
 import { loadFrames, removeFrame, saveFrame, type StoredFrame } from './frameStore'
 
 type FrameView = StoredFrame & { url: string }
@@ -12,7 +13,7 @@ function makeFrameView(frame: StoredFrame): FrameView {
 
 export default function App() {
   const [apiStatus, setApiStatus] = useState('Checking…')
-  const [workspaceMode, setWorkspaceMode] = useState<'animation' | 'scan'>('animation')
+  const [workspaceMode, setWorkspaceMode] = useState<'animation' | 'scan' | 'ai-sculpt'>('animation')
   const [projectName, setProjectName] = useState('My first animation')
   const [frames, setFrames] = useState<FrameView[]>([])
   const [selectedFrameId, setSelectedFrameId] = useState<string | null>(null)
@@ -177,20 +178,21 @@ export default function App() {
 
   const timelineFrames = useMemo(() => frames.map((frame, index) => ({ ...frame, number: index + 1 })), [frames])
 
-  return <main className={workspaceMode === 'scan' ? 'app-shell scan-mode' : 'app-shell'}>
+  return <main className={workspaceMode === 'scan' || workspaceMode === 'ai-sculpt' ? 'app-shell scan-mode' : 'app-shell'}>
     <header className="topbar">
       <div className="brand"><span className="brand-mark">C</span><div><strong>ClayStudio</strong><small>STOP MOTION · SCAN · SCULPT</small></div></div>
       <div className="project-title"><span>PROJECT</span><input aria-label="Project name" value={projectName} onChange={event => setProjectName(event.target.value)} /></div>
-      <div className="mode-switch"><button className={workspaceMode === 'animation' ? 'mode-button active' : 'mode-button'} onClick={() => setWorkspaceMode('animation')}>Animation</button><button className={workspaceMode === 'scan' ? 'mode-button active' : 'mode-button'} onClick={() => setWorkspaceMode('scan')}>3D Scan</button></div>
+      <div className="mode-switch"><button className={workspaceMode === 'animation' ? 'mode-button active' : 'mode-button'} onClick={() => setWorkspaceMode('animation')}>Animation</button><button className={workspaceMode === 'scan' ? 'mode-button active' : 'mode-button'} onClick={() => setWorkspaceMode('scan')}>3D Scan</button><button className={workspaceMode === 'ai-sculpt' ? 'mode-button active' : 'mode-button'} onClick={() => setWorkspaceMode('ai-sculpt')}>AI Sculpt</button></div>
       <div className="status"><i className={apiStatus !== 'Offline' && apiStatus !== 'Checking…' ? 'online' : ''}/>API {apiStatus}</div>
     </header>
 
-    {workspaceMode === 'scan' ? <ScanStudio/> : <><section className="workspace">
+    {workspaceMode === 'scan' ? <ScanStudio/> : workspaceMode === 'ai-sculpt' ? <AISculptStudio/> : <><section className="workspace">
       <aside className="left-panel">
         <div className="panel-heading">WORKSPACE</div>
         <button className={workspaceMode === 'animation' ? 'nav-item active' : 'nav-item'} onClick={() => setWorkspaceMode('animation')}>▣ <span>Animation Studio</span></button>
         <button className="nav-item" disabled>◉ <span>Capture Studio</span><em>SOON</em></button>
         <button className={workspaceMode === 'scan' ? 'nav-item active' : 'nav-item'} onClick={() => setWorkspaceMode('scan')}>⬡ <span>3D Scanning</span></button>
+        <button className="nav-item" onClick={() => setWorkspaceMode('ai-sculpt')}>✦ <span>AI Sculpting</span></button>
         <button className="nav-item" disabled>☺ <span>Facial Studio</span><em>SOON</em></button>
         <div className="panel-divider"/>
         <div className="panel-heading">PROJECT</div>
