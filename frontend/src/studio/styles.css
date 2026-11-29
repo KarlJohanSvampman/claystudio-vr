@@ -235,3 +235,16 @@
 
 .lighting-recalibrate{justify-self:start;margin-top:3px;padding:6px 8px;border:1px solid #49545d;border-radius:4px;background:#20272e;color:#c5cdd3;font-size:9px;cursor:pointer}
 .lighting-recalibrate:hover{border-color:#b98260;color:#f0b18a}
+
+
+.object-region-overlay{position:absolute;z-index:2;pointer-events:none;border:1px solid #e8c08b;box-shadow:0 0 0 999px #05080a35,inset 0 0 0 1px #1119;border-radius:2px}
+.object-region-overlay>b{position:absolute;left:0;top:-18px;padding:3px 5px;background:#25221ddd;color:#f0c48e;font-size:8px;letter-spacing:.1em;white-space:nowrap}
+.object-region-grid{position:absolute;inset:0;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr)}
+.region-tile{border:1px solid #e7e0c866;background:#79b98c1c}
+.region-tile.region-dark{background:#e05f4b66;box-shadow:inset 0 0 18px #e05f4b66}
+.region-tile.region-bright{background:#f4d36a66;box-shadow:inset 0 0 18px #f4d36a66}
+.object-region-controls{margin:12px 0;padding:12px;border:1px solid #424b54;border-radius:6px;background:#1a2026;color:#d7dce0}
+.object-region-controls>strong{font-size:11px}
+.object-region-controls p{margin:5px 0 10px;color:#9da7b0;font-size:9px;line-height:1.5}
+.object-region-controls label{display:grid;grid-template-columns:130px 1fr;align-items:center;gap:10px;margin:7px 0;color:#b9c1c8;font-size:9px}
+.object-region-controls input{width:100%;accent-color:#d29470}
