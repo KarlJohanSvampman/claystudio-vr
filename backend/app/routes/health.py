@@ -1,3 +1,4 @@
+import os
 import shutil
 import subprocess
 from fastapi import APIRouter
@@ -16,4 +17,10 @@ def health():
             version = first_line[0][:160] if first_line else "available"
         except (OSError, subprocess.TimeoutExpired):
             version = "available"
-    return {"status": "ok", "reconstruction_engine": "COLMAP" if binary else None, "colmap_available": bool(binary), "colmap_version": version}
+    return {
+        "status": "ok",
+        "reconstruction_engine": "COLMAP" if binary else None,
+        "colmap_available": bool(binary),
+        "colmap_version": version,
+        "tripo_available": bool(os.getenv("TRIPO_API_KEY", "").strip()),
+    }
