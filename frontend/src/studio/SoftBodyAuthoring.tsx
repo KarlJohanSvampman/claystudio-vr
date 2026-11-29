@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { SoftBodyRegionPainter } from './SoftBodyRegionPainter'
 import type { SoftBodyKind, SoftBodyRegion } from './SoftBodyRegionPainter'
 
-const API = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000'
+const API = (import.meta as ImportMeta & { env: { VITE_API_BASE_URL?: string } }).env.VITE_API_BASE_URL ?? 'http://localhost:8000'
 const KINDS: { value: SoftBodyKind; label: string; description: string }[] = [
   { value: 'cloth', label: 'Cloth / fabric', description: 'Surface cloth: folds, stretches and bends; pin attachment edges later.' },
   { value: 'hair', label: 'Hair / fur strands', description: 'Strand-like secondary motion with roots anchored to the head or body.' },
