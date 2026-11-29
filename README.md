@@ -105,3 +105,16 @@ Tripo API references: Multi-view to 3D Model, Smart Segmentation and Mesh Part C
 ### Object-focused lighting analysis
 
 The scan preview includes an adjustable rectangular object-analysis region. Position and resize it around the sculpture to reduce background influence. A 3×3 brightness overlay then highlights likely dark/shadowed or clipped-highlight zones within that region, and the lighting baseline can be recalibrated after framing the object. This is a user-defined image region, not automatic foreground segmentation or a calibrated illumination measurement; dark clay, painted details, reflections, and background accidentally included in the box can still affect the result. It does not identify exact surface normals or prove that the key light is overhead.
+
+
+### Rotating-platform (turntable) scan mode
+
+The **3D Scan** setup offers two capture methods: move the camera around a stationary sculpture, or keep the camera fixed and rotate the platform. Turntable mode uses a two-pass capture to handle the otherwise-static room/background:
+
+1. Fix the camera, tripod, focus, exposure, white balance and lighting. Keep the platform centred in frame.
+2. With the platform empty, capture 24 reference frames at 15° increments. Rotate only the platform and allow it to settle at each position.
+3. Place the sculpture on the platform without moving the camera or lights. Repeat the same 24 platform positions.
+4. For each object photo, the backend compares it with the matching empty-platform reference, builds a foreground mask, and stores the mask alongside the photo.
+5. COLMAP feature extraction uses those masks to ignore unchanged background pixels. Scan ZIP exports include the references and masks.
+
+This mode assumes you can repeat the platform angles accurately and keep the camera framing and image dimensions unchanged. Use a matte, visually plain platform and a stable, diffuse light. The difference mask is a practical background-removal heuristic, not semantic segmentation: shadows, reflections, platform misalignment, moving cables, changing exposure or other scene changes may be included in the foreground mask. Inspect the exported images/masks if reconstruction fails. The turntable currently requires manual 15° rotation; no motor/encoder control is integrated. It captures a single equator ring; elevated coverage and dense mesh reconstruction remain future improvements. The camera-orbit mode retains its equator and upper-ring workflow.
