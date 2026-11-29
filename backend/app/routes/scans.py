@@ -238,6 +238,14 @@ def export_scan(scan_id: str):
             source = path / "images" / image["filename"]
             if source.exists():
                 archive.write(source, f"images/{image['filename']}")
+            mask_name = image.get("mask_filename")
+            mask_source = path / "masks" / mask_name if mask_name else None
+            if mask_source and mask_source.exists():
+                archive.write(mask_source, f"masks/{mask_name}")
+        for background in manifest.get("background_images", []):
+            source = path / "backgrounds" / background["filename"]
+            if source.exists():
+                archive.write(source, f"backgrounds/{background['filename']}")
         archive.writestr(
             "README.txt",
             "ClayStudio photogrammetry capture set.\n"
