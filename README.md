@@ -70,9 +70,13 @@ AI Sculpting requires a Tripo API key. Copy .env.example to .env, set TRIPO_API_
 **Important limitation:** this first implementation is an image-guided reconstruction pipeline, not direct mesh-conditioned sculpting. The current COLMAP scan output is a sparse point cloud, not a watertight mesh. The AI edits one selected scan photograph, creates synthetic consistent views and builds a new mesh from those views. The preservation control guides the image-editing model but cannot guarantee exact geometry or preserve the original scan vertices. Direct mesh editing and spatially localized brush guidance remain future work.
 
 
-### Geometry-first AI mesh workflow (new foundation)
-The **AI Sculpt → Mesh-conditioned workflow** accepts an existing binary GLB mesh (up to 150 MB). It uploads the actual geometry to Tripo's mesh smart-segmentation API, with the user's hint used to identify relevant semantic parts, and returns a segmented GLB plus the original source. Both files are retained in the AI job storage.
+### Geometry-first AI mesh workflow
+The **AI Sculpt → Mesh-conditioned workflow** has two source paths:
+1. **Build from saved scan:** choose a saved scan and four original photographs (front, left, back and right). ClayStudio uploads those views to Tripo's multi-view generation endpoint to create a textured GLB mesh, then runs semantic mesh segmentation on that generated geometry.
+2. **Upload existing GLB:** upload a binary GLB mesh (up to 150 MB) directly. ClayStudio sends the actual geometry to Tripo's smart-segmentation API.
 
-This is the first geometry-conditioned step: it operates on a real mesh rather than reconstructing from a single photograph. The Tripo smart-segmentation endpoint currently identifies and separates parts; it does **not** provide a general natural-language vertex-deformation operation. The hint is used for part identification, not to reshape the sculpture. Prompt-guided geometry changes and painted-region editing are still future work. The Tripo API key is sent only from the backend; the source GLB and prompt are uploaded to Tripo's cloud service for processing.
+Both paths return a segmented GLB, retain the source GLB and show previews/downloads for both. The segmentation hint helps identify relevant semantic parts. The source photographs or source GLB and prompt are uploaded to Tripo's cloud service for processing; the API key remains on the backend.
 
-Tripo API references: Mesh Smart Segmentation and Mesh Part Completion. The latter can complete missing regions on segmented mesh parts, but is not a general-purpose prompt-driven sculpt tool.
+**Important limitation:** the saved-scan path creates a new mesh from four photographs. It is not a dense COLMAP surface reconstruction and does not preserve the sparse point cloud's vertices. Tripo's current public mesh endpoints support segmentation and missing-geometry completion, but do **not** expose a general natural-language operation that reshapes arbitrary existing vertices. The hint is used for part identification, not deformation. Prompt-guided geometry changes and painted-region editing remain future work.
+
+Tripo API references: Multi-view to 3D Model, Smart Segmentation and Mesh Part Completion. Mesh Part Completion can fill missing regions on segmented mesh parts, but is not a general-purpose prompt-driven sculpt tool.
