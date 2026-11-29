@@ -5,7 +5,8 @@ const API = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000'
 type Ring = 'equator' | 'upper'
 type ObjectScale = 'face' | 'head' | 'full_body'
 type LightingStatus = 'calibrating' | 'good' | 'dark' | 'uneven' | 'changing' | 'glare'
-type LightingAssessment = { status: LightingStatus; brightness: number; darkFraction: number; clippedFraction: number; unevenness: number; change: number; darkestZone: string }
+type LightingAssessment = { status: LightingStatus; brightness: number; darkFraction: number; clippedFraction: number; unevenness: number; change: number; darkestZone: string; tileLevels: number[] }
+type ObjectRegion = { left: number; top: number; width: number; height: number }
 type ScanManifest = { id: string; name: string; status: string; object_type?: ObjectScale; object_height_mm?: number; images: Array<{ filename: string; angle: number; ring: string }>; reconstruction?: { status: string; stage?: string; error?: string; note?: string; completed_at?: string } }
 type SavedScan = { id: string; name: string; status: string; image_count: number; created_at: string }
 
@@ -13,7 +14,8 @@ export function ScanStudio() {
   const [scanName, setScanName] = useState('ClayStudio scan')
   const [objectScale, setObjectScale] = useState<ObjectScale>('full_body')
   const [objectHeightMm, setObjectHeightMm] = useState(170)
-  const [lighting, setLighting] = useState<LightingAssessment>({ status: 'calibrating', brightness: 0, darkFraction: 0, clippedFraction: 0, unevenness: 0, change: 0, darkestZone: 'centre' })
+  const [lighting, setLighting] = useState<LightingAssessment>({ status: 'calibrating', brightness: 0, darkFraction: 0, clippedFraction: 0, unevenness: 0, change: 0, darkestZone: 'centre', tileLevels: Array(9).fill(0) })
+  const [objectRegion, setObjectRegion] = useState<ObjectRegion>({ left: 18, top: 12, width: 64, height: 76 })
   const [scan, setScan] = useState<ScanManifest | null>(null)
   const [savedScans, setSavedScans] = useState<SavedScan[]>([])
   const [ring, setRing] = useState<Ring>('equator')
@@ -30,7 +32,7 @@ export function ScanStudio() {
   const lastImageUrlRef = useRef<string | null>(null)
   const lightingBaselineRef = useRef<number | null>(null)
   const lightingSamplesRef = useRef(0)
-  const lightingAssessmentRef = useRef<LightingAssessment>({ status: 'calibrating', brightness: 0, darkFraction: 0, clippedFraction: 0, unevenness: 0, change: 0, darkestZone: 'centre' })
+  const lightingAssessmentRef = useRef<LightingAssessment>({ status: 'calibrating', brightness: 0, darkFraction: 0, clippedFraction: 0, unevenness: 0, change: 0, darkestZone: 'centre', tileLevels: Array(9).fill(0) })
 
   const ringSteps = ring === 'equator' ? 24 : 12
   const angle = Math.round(step * (360 / ringSteps))
@@ -73,7 +75,7 @@ export function ScanStudio() {
       const created = await response.json() as ScanManifest
       setScan(created)
       lightingBaselineRef.current = null; lightingSamplesRef.current = 0
-      setLighting({ status: 'calibrating', brightness: 0, darkFraction: 0, clippedFraction: 0, unevenness: 0, change: 0, darkestZone: 'centre' })
+      setLighting({ status: 'calibrating', brightness: 0, darkFraction: 0, clippedFraction: 0, unevenness: 0, change: 0, darkestZone: 'centre', tileLevels: Array(9).fill(0) })
       setSavedScans(current => [{ id: created.id, name: created.name, status: created.status, image_count: 0, created_at: new Date().toISOString() }, ...current])
       setRing('equator'); setStep(0)
       setMessage('Scan session created. Connect your camera and follow the angle guide.')
@@ -171,15 +173,19 @@ export function ScanStudio() {
     if (!context) return
     const timer = window.setInterval(() => {
       if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !video.videoWidth) return
-      context.drawImage(video, 0, 0, canvas.width, canvas.height)
-      const pixels = context.getImageData(12, 8, 72, 56).data
+      const cropLeft = video.videoWidth * objectRegion.left / 100
+      const cropTop = video.videoHeight * objectRegion.top / 100
+      const cropWidth = video.videoWidth * objectRegion.width / 100
+      const cropHeight = video.videoHeight * objectRegion.height / 100
+      context.drawImage(video, cropLeft, cropTop, cropWidth, cropHeight, 0, 0, canvas.width, canvas.height)
+      const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data
       const tileSums = Array(9).fill(0)
       const tileCounts = Array(9).fill(0)
       let total = 0, dark = 0, clipped = 0, count = 0
-      for (let y = 0; y < 56; y++) for (let x = 0; x < 72; x++) {
-        const offset = (y * 72 + x) * 4
+      for (let y = 0; y < 72; y++) for (let x = 0; x < 96; x++) {
+        const offset = (y * 96 + x) * 4
         const luma = 0.2126 * pixels[offset] + 0.7152 * pixels[offset + 1] + 0.0722 * pixels[offset + 2]
-        const tile = Math.min(2, Math.floor(y / (56 / 3))) * 3 + Math.min(2, Math.floor(x / 24))
+        const tile = Math.min(2, Math.floor(y / 24)) * 3 + Math.min(2, Math.floor(x / 32))
         total += luma; tileSums[tile] += luma; tileCounts[tile]++; count++
         if (luma < 35) dark++
         if (luma > 248) clipped++
@@ -199,17 +205,17 @@ export function ScanStudio() {
       else if (clippedFraction > 0.12) status = 'glare'
       else if (change > 18 || change > lightingBaselineRef.current * 0.22) status = 'changing'
       else if (unevenness > 62) status = 'uneven'
-      const assessment = { status, brightness: Math.round(brightness), darkFraction, clippedFraction, unevenness: Math.round(unevenness), change: Math.round(change), darkestZone }
+      const assessment = { status, brightness: Math.round(brightness), darkFraction, clippedFraction, unevenness: Math.round(unevenness), change: Math.round(change), darkestZone, tileLevels: tileMeans.map(value => Math.round(value)) }
       lightingAssessmentRef.current = assessment
       setLighting(assessment)
     }, 650)
     return () => window.clearInterval(timer)
-  }, [cameraReady])
+  }, [cameraReady, objectRegion])
 
   function recalibrateLighting() {
     lightingBaselineRef.current = null
     lightingSamplesRef.current = 0
-    const reset: LightingAssessment = { status: 'calibrating', brightness: 0, darkFraction: 0, clippedFraction: 0, unevenness: 0, change: 0, darkestZone: 'centre' }
+    const reset: LightingAssessment = { status: 'calibrating', brightness: 0, darkFraction: 0, clippedFraction: 0, unevenness: 0, change: 0, darkestZone: 'centre', tileLevels: Array(9).fill(0) }
     lightingAssessmentRef.current = reset
     setLighting(reset)
   }
@@ -346,6 +352,10 @@ export function ScanStudio() {
               <strong>{lighting.status === 'good' ? 'LIGHTING STABLE' : lighting.status === 'calibrating' ? 'CHECKING LIGHT' : lighting.status === 'dark' ? 'DARK / SHADOW RISK' : lighting.status === 'glare' ? 'HIGHLIGHT GLARE' : lighting.status === 'changing' ? 'LIGHTING CHANGED' : 'UNEVEN LIGHT'}</strong>
               <small>Image level {lighting.brightness}/255 · dark area {Math.round(lighting.darkFraction * 100)}% · darkest: {lighting.darkestZone}</small>
             </div>}
+            {cameraReady && <div className="object-region-overlay" style={{ left: `${objectRegion.left}%`, top: `${objectRegion.top}%`, width: `${objectRegion.width}%`, height: `${objectRegion.height}%` }} aria-hidden="true">
+              <div className="object-region-grid">{lighting.tileLevels.map((level, index) => <span key={index} className={level < 48 ? 'region-tile region-dark' : level > 225 ? 'region-tile region-bright' : 'region-tile'} title={`Zone brightness ${level}/255`}/>)}</div>
+              <b>OBJECT ANALYSIS REGION</b>
+            </div>}
             <div className="scan-angle-marker"><span>{ring === 'equator' ? 'EQUATOR' : 'UPPER RING'}</span><strong>{String(angle).padStart(3, '0')}°</strong><small>VIEW {step + 1} / {ringSteps}</small></div>
           </div>
           <div className="camera-device-picker">
@@ -356,10 +366,19 @@ export function ScanStudio() {
             </select>
             <small className="muted">USB webcams, DSLR capture devices and other cameras appear here when exposed by your browser.</small>
           </div>
+          <div className="object-region-controls">
+            <strong>Object analysis region</strong>
+            <p>Adjust this box so it contains the sculpture and excludes as much background as possible. The 3×3 overlay highlights dark or clipped zones inside it.</p>
+            <label>Horizontal position <input type="range" min="0" max={100 - objectRegion.width} value={objectRegion.left} onChange={event => setObjectRegion(current => ({ ...current, left: Number(event.target.value) }))}/></label>
+            <label>Vertical position <input type="range" min="0" max={100 - objectRegion.height} value={objectRegion.top} onChange={event => setObjectRegion(current => ({ ...current, top: Number(event.target.value) }))}/></label>
+            <label>Region width <input type="range" min="25" max="100" value={objectRegion.width} onChange={event => setObjectRegion(current => ({ ...current, width: Number(event.target.value), left: Math.min(current.left, 100 - Number(event.target.value)) }))}/></label>
+            <label>Region height <input type="range" min="25" max="100" value={objectRegion.height} onChange={event => setObjectRegion(current => ({ ...current, height: Number(event.target.value), top: Math.min(current.top, 100 - Number(event.target.value)) }))}/></label>
+            <button type="button" className="lighting-recalibrate" onClick={recalibrateLighting}>Calibrate for this object region</button>
+          </div>
           <div className="lighting-readout">
             <strong>Lighting check</strong>
             <span>{lighting.status === 'good' ? 'Stable exposure and no strong dark-region warning.' : lighting.status === 'calibrating' ? 'Hold the camera steady while exposure is sampled.' : lighting.status === 'dark' ? 'Possible under-lit or shadowed areas. Add diffuse overhead light and a soft front fill.' : lighting.status === 'glare' ? 'Bright clipped regions detected. Diffuse or reduce the light.' : lighting.status === 'changing' ? 'Brightness is drifting between frames. Lock exposure/white balance if your camera supports it.' : 'Uneven brightness detected. Check for side shadows and illuminate from above.'}</span>
-            <small>Approximate image analysis, not a light meter. Keep the main diffuse light directly above the figure; use gentle front fill to reveal the face and underside. Darkest sampled area: {lighting.darkestZone}. This is a frame zone, not object segmentation; dark paint or texture can cause false warnings.</small><button type="button" className="lighting-recalibrate" onClick={recalibrateLighting}>Recalibrate lighting baseline</button>
+            <small>Approximate image analysis, not a light meter. Keep the main diffuse light directly above the figure; use gentle front fill to reveal the face and underside. Darkest sampled area: {lighting.darkestZone}. This analyzes your selected rectangular region, not a true object mask; dark paint, texture or background included in the box can cause false warnings.</small><button type="button" className="lighting-recalibrate" onClick={recalibrateLighting}>Recalibrate lighting baseline</button>
           </div>
           <div className="camera-actions">
             {cameraReady
