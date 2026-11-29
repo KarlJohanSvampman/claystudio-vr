@@ -454,3 +454,166 @@ def get_mesh_conditioned_mask(job_id: str):
     if not mask_path.is_file():
         raise HTTPException(status_code=404, detail="Segmentation mask is not available")
     return FileResponse(mask_path, media_type="image/png")
+
+
+class ScanMeshJobCreate(BaseModel):
+    scan_id: str = Field(min_length=36, max_length=36)
+    front_image: str = Field(min_length=1, max_length=180)
+    left_image: str = Field(min_length=1, max_length=180)
+    back_image: str = Field(min_length=1, max_length=180)
+    right_image: str = Field(min_length=1, max_length=180)
+    prompt: str = Field(min_length=3, max_length=500)
+
+
+def _provider_ready_image(source_path: Path, target_dir: Path) -> Path:
+    if source_path.suffix.lower() in {".jpg", ".jpeg", ".png"} and source_path.stat().st_size <= 20 * 1024 * 1024:
+        return source_path
+    decoded = cv2.imdecode(np.fromfile(str(source_path), dtype=np.uint8), cv2.IMREAD_COLOR)
+    if decoded is None:
+        raise RuntimeError(f"Could not decode scan photograph {source_path.name}.")
+    encoded_ok, encoded = cv2.imencode(".jpg", decoded, [int(cv2.IMWRITE_JPEG_QUALITY), 88])
+    if not encoded_ok:
+        raise RuntimeError(f"Could not prepare scan photograph {source_path.name} for AI upload.")
+    prepared = target_dir / f"provider-{source_path.stem}.jpg"
+    prepared.write_bytes(encoded.tobytes())
+    if prepared.stat().st_size > 20 * 1024 * 1024:
+        raise RuntimeError(f"Prepared scan photograph {source_path.name} exceeds Tripo's 20 MB image limit.")
+    return prepared
+
+
+def _run_scan_mesh_job(job_id: str, scan_id: str, views: dict, prompt: str) -> None:
+    path = JOB_ROOT / job_id
+    job = json.loads((path / "job.json").read_text(encoding="utf-8"))
+    try:
+        job["status"] = "running"
+        job["stage"] = "Preparing original scan views"
+        job["progress"] = 3
+        _write_job(path, job)
+        scan_path = SCAN_ROOT / scan_id
+        manifest_path = scan_path / "manifest.json"
+        if not manifest_path.is_file():
+            raise RuntimeError("The source scan no longer exists.")
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        allowed = {item.get("filename") for item in manifest.get("images", [])}
+        inputs = []
+        with httpx.Client(timeout=httpx.Timeout(180.0, connect=30.0), follow_redirects=True) as client:
+            for index, view in enumerate(("front", "left", "back", "right")):
+                filename = views[view]
+                if filename not in allowed:
+                    raise RuntimeError(f"The selected {view} photograph is not part of this scan.")
+                source_path = scan_path / "images" / Path(filename).name
+                if not source_path.is_file():
+                    raise RuntimeError(f"The selected {view} photograph is missing.")
+                prepared_path = _provider_ready_image(source_path, path)
+                job["stage"] = f"Uploading original {view} view"
+                job["progress"] = 4 + index * 3
+                _write_job(path, job)
+                token = _upload_image(client, prepared_path)
+                inputs.append({view: token})
+
+            job["stage"] = "Reconstructing a mesh from the original scan views"
+            job["progress"] = 18
+            _write_job(path, job)
+            model_task_id = _create_task(client, "/generation/multiview-to-model", {
+                "inputs": inputs,
+                "model": "v3.1-20260211",
+                "texture": True,
+                "pbr": True,
+                "face_limit": 100000,
+            })
+            model_task = _wait_task(client, model_task_id, path, job, "Building a scan-conditioned 3D mesh", 18, 42)
+            model_url = (model_task.get("output") or {}).get("model_url")
+            if not model_url:
+                raise RuntimeError("Tripo completed multi-view generation without returning a GLB model.")
+            model_response = client.get(model_url)
+            model_response.raise_for_status()
+            source_model = model_response.content
+            if not source_model.startswith(GLB_MAGIC):
+                raise RuntimeError("Tripo's multi-view result was not a valid GLB model.")
+            source_model_path = path / "source-model.glb"
+            source_model_path.write_bytes(source_model)
+
+            job["stage"] = "Uploading scan-derived mesh for part analysis"
+            job["progress"] = 63
+            _write_job(path, job)
+            model_token = _upload_model(client, source_model_path)
+            segment_task_id = _create_task(client, "/mesh/smartsegment", {
+                "seg_type": "model",
+                "input": model_token,
+                "transform": IDENTITY_TRANSFORM,
+                "granularity": "fine",
+                "hint": prompt[:500],
+            })
+            segment_task = _wait_task(client, segment_task_id, path, job, "Identifying semantic mesh parts", 65, 30)
+            output = segment_task.get("output") or {}
+            segmented_url = output.get("seg_model_url") or output.get("model_url")
+            if not segmented_url:
+                raise RuntimeError("Mesh segmentation completed without returning a segmented GLB.")
+            segmented_response = client.get(segmented_url)
+            segmented_response.raise_for_status()
+            segmented_bytes = segmented_response.content
+            if not segmented_bytes.startswith(GLB_MAGIC):
+                raise RuntimeError("Tripo returned an invalid segmented GLB.")
+            (path / "segmented-model.glb").write_bytes(segmented_bytes)
+            if output.get("mask_url"):
+                mask_response = client.get(output["mask_url"])
+                mask_response.raise_for_status()
+                (path / "segmentation-mask.png").write_bytes(mask_response.content)
+
+        job["status"] = "complete"
+        job["stage"] = "Scan-derived mesh ready"
+        job["progress"] = 100
+        job["completed_at"] = _now()
+        job["segmentation_prompt"] = output.get("prompt")
+        job["segmentation_task_id"] = output.get("seg_task_id")
+        job["model_task_id"] = output.get("model_task_id")
+        job["has_mask"] = bool(output.get("mask_url"))
+        job["note"] = "The original scan photographs were used as four views to reconstruct a textured GLB mesh. Tripo then segmented that mesh into semantic parts. This is a multi-view AI reconstruction from the photographs, not a dense COLMAP surface mesh or a vertex-preserving conversion of the sparse point cloud. The hint guides segmentation only; freeform prompt-driven deformation is not yet available."
+        _write_job(path, job)
+    except Exception as error:
+        job["status"] = "failed"
+        job["stage"] = "Scan-to-mesh processing failed"
+        job["error"] = str(error)[:1200]
+        _write_job(path, job)
+
+
+@router.post("/mesh-jobs/from-scan", status_code=202)
+def create_scan_mesh_job(payload: ScanMeshJobCreate, background_tasks: BackgroundTasks):
+    if not os.getenv("TRIPO_API_KEY", "").strip():
+        raise HTTPException(status_code=503, detail="AI sculpting is not configured. Set TRIPO_API_KEY in the backend environment.")
+    if not re.fullmatch(r"[a-f0-9-]{36}", payload.scan_id):
+        raise HTTPException(status_code=400, detail="Invalid scan id")
+    manifest_path = SCAN_ROOT / payload.scan_id / "manifest.json"
+    if not manifest_path.is_file():
+        raise HTTPException(status_code=404, detail="Source scan not found")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    allowed = {item.get("filename") for item in manifest.get("images", [])}
+    views = {
+        "front": payload.front_image,
+        "left": payload.left_image,
+        "back": payload.back_image,
+        "right": payload.right_image,
+    }
+    if len(set(views.values())) < 2:
+        raise HTTPException(status_code=400, detail="Choose at least two different scan photographs for multi-view reconstruction.")
+    for view, filename in views.items():
+        if filename not in allowed:
+            raise HTTPException(status_code=400, detail=f"Selected {view} photograph is not part of this scan.")
+    job_id = str(uuid4())
+    path = JOB_ROOT / job_id
+    path.mkdir(parents=True, exist_ok=False)
+    job = {
+        "id": job_id,
+        "type": "scan_mesh",
+        "status": "queued",
+        "stage": "Waiting for scan-to-mesh worker",
+        "progress": 0,
+        "scan_id": payload.scan_id,
+        "source_views": views,
+        "prompt": payload.prompt.strip(),
+        "created_at": _now(),
+        "updated_at": _now(),
+    }
+    _write_job(path, job)
+    background_tasks.add_task(_run_scan_mesh_job, job_id, payload.scan_id, views, payload.prompt.strip())
+    return job
