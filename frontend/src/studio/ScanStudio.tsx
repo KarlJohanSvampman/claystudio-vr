@@ -3,11 +3,17 @@ import { PointCloudPreview } from './PointCloudPreview'
 
 const API = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000'
 type Ring = 'equator' | 'upper'
+type ObjectScale = 'face' | 'head' | 'full_body'
+type LightingStatus = 'calibrating' | 'good' | 'dark' | 'uneven' | 'changing' | 'glare'
+type LightingAssessment = { status: LightingStatus; brightness: number; darkFraction: number; clippedFraction: number; unevenness: number; change: number }
 type ScanManifest = { id: string; name: string; status: string; images: Array<{ filename: string; angle: number; ring: string }>; reconstruction?: { status: string; stage?: string; error?: string; note?: string; completed_at?: string } }
 type SavedScan = { id: string; name: string; status: string; image_count: number; created_at: string }
 
 export function ScanStudio() {
   const [scanName, setScanName] = useState('ClayStudio scan')
+  const [objectScale, setObjectScale] = useState<ObjectScale>('full_body')
+  const [objectHeightMm, setObjectHeightMm] = useState(170)
+  const [lighting, setLighting] = useState<LightingAssessment>({ status: 'calibrating', brightness: 0, darkFraction: 0, clippedFraction: 0, unevenness: 0, change: 0 })
   const [scan, setScan] = useState<ScanManifest | null>(null)
   const [savedScans, setSavedScans] = useState<SavedScan[]>([])
   const [ring, setRing] = useState<Ring>('equator')
@@ -22,6 +28,9 @@ export function ScanStudio() {
   const videoRef = useRef<HTMLVideoElement>(null)
   const streamRef = useRef<MediaStream | null>(null)
   const lastImageUrlRef = useRef<string | null>(null)
+  const lightingBaselineRef = useRef<number | null>(null)
+  const lightingSamplesRef = useRef(0)
+  const lightingAssessmentRef = useRef<LightingAssessment>({ status: 'calibrating', brightness: 0, darkFraction: 0, clippedFraction: 0, unevenness: 0, change: 0 })
 
   const ringSteps = ring === 'equator' ? 24 : 12
   const angle = Math.round(step * (360 / ringSteps))
@@ -58,11 +67,13 @@ export function ScanStudio() {
     try {
       const response = await fetch(`${API}/api/scans`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: scanName.trim() || 'Untitled scan' }),
+        body: JSON.stringify({ name: scanName.trim() || 'Untitled scan', object_type: objectScale, object_height_mm: objectHeightMm }),
       })
       if (!response.ok) throw new Error((await response.json()).detail ?? 'Could not create scan session')
       const created = await response.json() as ScanManifest
       setScan(created)
+      lightingBaselineRef.current = null; lightingSamplesRef.current = 0
+      setLighting({ status: 'calibrating', brightness: 0, darkFraction: 0, clippedFraction: 0, unevenness: 0, change: 0 })
       setSavedScans(current => [{ id: created.id, name: created.name, status: created.status, image_count: 0, created_at: new Date().toISOString() }, ...current])
       setRing('equator'); setStep(0)
       setMessage('Scan session created. Connect your camera and follow the angle guide.')
@@ -78,6 +89,10 @@ export function ScanStudio() {
       if (!response.ok) throw new Error('Could not open saved scan')
       const loaded = await response.json() as ScanManifest
       setScan(loaded)
+      lightingBaselineRef.current = null; lightingSamplesRef.current = 0
+      setLighting({ status: 'calibrating', brightness: 0, darkFraction: 0, clippedFraction: 0, unevenness: 0, change: 0 })
+      setObjectScale((loaded as any).object_type ?? 'full_body')
+      setObjectHeightMm((loaded as any).object_height_mm ?? 170)
       const equator = loaded.images.filter(image => image.ring === 'equator').length
       const upper = loaded.images.filter(image => image.ring === 'upper').length
       const nextRing: Ring = equator < 24 ? 'equator' : 'upper'
@@ -113,7 +128,9 @@ export function ScanStudio() {
       if (activeId) setSelectedCameraId(activeId)
       setCameraReady(true)
       await refreshCameraDevices()
-      setMessage('Camera ready. Keep the object and lighting fixed; move the camera around it between captures.')
+      lightingBaselineRef.current = null; lightingSamplesRef.current = 0
+      setLighting({ status: 'calibrating', brightness: 0, darkFraction: 0, clippedFraction: 0, unevenness: 0, change: 0 })
+      setMessage('Camera ready. Lighting monitor is calibrating; keep the object and overhead light fixed while you capture.')
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not access camera')
     }
@@ -129,6 +146,8 @@ export function ScanStudio() {
     streamRef.current = null
     if (videoRef.current) videoRef.current.srcObject = null
     setCameraReady(false)
+    lightingBaselineRef.current = null; lightingSamplesRef.current = 0
+    setLighting({ status: 'calibrating', brightness: 0, darkFraction: 0, clippedFraction: 0, unevenness: 0, change: 0 })
   }
 
   useEffect(() => {
@@ -137,6 +156,54 @@ export function ScanStudio() {
     navigator.mediaDevices?.addEventListener?.('devicechange', handleDeviceChange)
     return () => navigator.mediaDevices?.removeEventListener?.('devicechange', handleDeviceChange)
   }, [])
+
+
+  // Image-based lighting heuristic. It reports likely underexposure, uneven shadows,
+  // clipped highlights and frame-to-frame changes; it cannot measure lux or infer
+  // the physical direction of a light source.
+  useEffect(() => {
+    if (!cameraReady) return
+    const video = videoRef.current
+    if (!video) return
+    const canvas = document.createElement('canvas')
+    canvas.width = 96; canvas.height = 72
+    const context = canvas.getContext('2d', { willReadFrequently: true })
+    if (!context) return
+    const timer = window.setInterval(() => {
+      if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !video.videoWidth) return
+      context.drawImage(video, 0, 0, canvas.width, canvas.height)
+      const pixels = context.getImageData(12, 8, 72, 56).data
+      const tileSums = Array(9).fill(0)
+      const tileCounts = Array(9).fill(0)
+      let total = 0, dark = 0, clipped = 0, count = 0
+      for (let y = 0; y < 56; y++) for (let x = 0; x < 72; x++) {
+        const offset = (y * 72 + x) * 4
+        const luma = 0.2126 * pixels[offset] + 0.7152 * pixels[offset + 1] + 0.0722 * pixels[offset + 2]
+        const tile = Math.min(2, Math.floor(y / (56 / 3))) * 3 + Math.min(2, Math.floor(x / 24))
+        total += luma; tileSums[tile] += luma; tileCounts[tile]++; count++
+        if (luma < 35) dark++
+        if (luma > 248) clipped++
+      }
+      const brightness = total / count
+      const tileMeans = tileSums.map((sum, index) => sum / Math.max(1, tileCounts[index]))
+      const unevenness = Math.max(...tileMeans) - Math.min(...tileMeans)
+      if (lightingBaselineRef.current === null) lightingBaselineRef.current = brightness
+      const change = Math.abs(brightness - lightingBaselineRef.current)
+      lightingSamplesRef.current += 1
+      const darkFraction = dark / count
+      const clippedFraction = clipped / count
+      let status: LightingStatus = 'good'
+      if (lightingSamplesRef.current < 4) status = 'calibrating'
+      else if (brightness < 48 || darkFraction > 0.3) status = 'dark'
+      else if (clippedFraction > 0.12) status = 'glare'
+      else if (change > 18 || change > lightingBaselineRef.current * 0.22) status = 'changing'
+      else if (unevenness > 62) status = 'uneven'
+      const assessment = { status, brightness: Math.round(brightness), darkFraction, clippedFraction, unevenness: Math.round(unevenness), change: Math.round(change) }
+      lightingAssessmentRef.current = assessment
+      setLighting(assessment)
+    }, 650)
+    return () => window.clearInterval(timer)
+  }, [cameraReady])
 
   async function captureView() {
     const video = videoRef.current
@@ -154,6 +221,19 @@ export function ScanStudio() {
       form.append('file', blob, `view_${ring}_${String(angle).padStart(3, '0')}.jpg`)
       form.append('angle', String(angle))
       form.append('ring', ring)
+      const track = streamRef.current?.getVideoTracks()[0]
+      const rawSettings = track?.getSettings() ?? {}
+      const cameraSettings: Record<string, unknown> = {}
+      for (const key of ['width', 'height', 'frameRate', 'facingMode', 'zoom', 'focusMode', 'focusDistance', 'exposureMode', 'exposureCompensation', 'whiteBalanceMode', 'colorTemperature'] as const) {
+        const value = (rawSettings as Record<string, unknown>)[key]
+        if (value !== undefined) cameraSettings[key] = value
+      }
+      form.append('capture_metadata', JSON.stringify({
+        object_type: scan.object_type ?? objectScale,
+        object_height_mm: scan.object_height_mm ?? objectHeightMm,
+        camera_settings: cameraSettings,
+        lighting: lightingAssessmentRef.current,
+      }))
       const response = await fetch(`${API}/api/scans/${scan.id}/images`, { method: 'POST', body: form })
       if (!response.ok) {
         const body = await response.json().catch(() => ({}))
@@ -168,7 +248,7 @@ export function ScanStudio() {
       setLastImage(previewUrl)
       const nextStep = (step + 1) % ringSteps
       setStep(nextStep)
-      setMessage(result.quality_warning || `Saved view at ${angle}°. Move the camera approximately ${Math.round(360 / ringSteps)}° around the stationary object for the next overlapping view.`)
+      setMessage(result.quality_warning || (lightingAssessmentRef.current.status !== 'good' ? 'Photo saved, but lighting needs attention: ' + lightingAssessmentRef.current.status + '. ' : '') + `Saved view at ${angle}°. Move the camera approximately ${Math.round(360 / ringSteps)}° around the stationary object for the next overlapping view.`)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Capture failed')
     } finally { setBusy(false) }
@@ -235,6 +315,15 @@ export function ScanStudio() {
       <p>Place a textured object on a steady surface. Keep the object still and move the camera around it between photographs.</p>
       <label className="field-label" htmlFor="scan-name">Scan name</label>
       <input id="scan-name" value={scanName} onChange={event => setScanName(event.target.value)} maxLength={120}/>
+      <label className="field-label" htmlFor="scan-object-scale">Sculpture scale</label>
+      <select id="scan-object-scale" value={objectScale} onChange={event => { const value = event.target.value as ObjectScale; setObjectScale(value); setObjectHeightMm(value === 'face' ? 80 : value === 'head' ? 90 : 170) }}>
+        <option value="face">Face close-up · about 8 cm</option>
+        <option value="head">Head / bust · about 9 cm</option>
+        <option value="full_body">Full action-figure body · about 17 cm</option>
+      </select>
+      <label className="field-label" htmlFor="scan-object-height">Actual object height (mm)</label>
+      <input id="scan-object-height" type="number" min="40" max="250" step="1" value={objectHeightMm} onChange={event => setObjectHeightMm(Math.max(40, Math.min(250, Number(event.target.value) || 40)))}/>
+      <small className="muted">ClayStudio is calibrated around apple-sized parts and 15–20 cm full figures, not life-sized subjects.</small>
       <button className="capture-button" onClick={startScan} disabled={busy}>Create scan session</button>
       {savedScans.length > 0 && <div className="saved-scans"><div className="panel-heading">SAVED SCAN SESSIONS</div>{savedScans.map(item => <button key={item.id} className="saved-scan-row" onClick={() => resumeScan(item.id)} disabled={busy}><span><strong>{item.name}</strong><small>{item.image_count} photos · {item.status.replace("_", " ")}</small></span><em>OPEN →</em></button>)}</div>}
     </div> : <>
@@ -243,6 +332,11 @@ export function ScanStudio() {
           <div className="scan-camera-preview">
             <video ref={videoRef} autoPlay muted playsInline/>
             {!cameraReady && <div className="camera-placeholder"><span>◎</span><strong>Camera not connected</strong><small>Connect a camera to capture scan views.</small></div>}
+            {cameraReady && <div className={`lighting-indicator lighting-${lighting.status}`} role="status" aria-live="polite">
+              <span className="lighting-indicator-dot"/>
+              <strong>{lighting.status === 'good' ? 'LIGHTING STABLE' : lighting.status === 'calibrating' ? 'CHECKING LIGHT' : lighting.status === 'dark' ? 'DARK / SHADOW RISK' : lighting.status === 'glare' ? 'HIGHLIGHT GLARE' : lighting.status === 'changing' ? 'LIGHTING CHANGED' : 'UNEVEN LIGHT'}</strong>
+              <small>Image level {lighting.brightness}/255 · dark area {Math.round(lighting.darkFraction * 100)}%</small>
+            </div>}
             <div className="scan-angle-marker"><span>{ring === 'equator' ? 'EQUATOR' : 'UPPER RING'}</span><strong>{String(angle).padStart(3, '0')}°</strong><small>VIEW {step + 1} / {ringSteps}</small></div>
           </div>
           <div className="camera-device-picker">
@@ -252,6 +346,11 @@ export function ScanStudio() {
               {cameraDevices.map((device, index) => <option key={device.deviceId || index} value={device.deviceId}>{device.label || `Camera ${index + 1}`}</option>)}
             </select>
             <small className="muted">USB webcams, DSLR capture devices and other cameras appear here when exposed by your browser.</small>
+          </div>
+          <div className="lighting-readout">
+            <strong>Lighting check</strong>
+            <span>{lighting.status === 'good' ? 'Stable exposure and no strong dark-region warning.' : lighting.status === 'calibrating' ? 'Hold the camera steady while exposure is sampled.' : lighting.status === 'dark' ? 'Possible under-lit or shadowed areas. Add diffuse overhead light and a soft front fill.' : lighting.status === 'glare' ? 'Bright clipped regions detected. Diffuse or reduce the light.' : lighting.status === 'changing' ? 'Brightness is drifting between frames. Lock exposure/white balance if your camera supports it.' : 'Uneven brightness detected. Check for side shadows and illuminate from above.'}</span>
+            <small>Approximate image analysis, not a light meter. Keep the main diffuse light directly above the figure; use gentle front fill to reveal the face and underside.</small>
           </div>
           <div className="camera-actions">
             {cameraReady
@@ -274,7 +373,7 @@ export function ScanStudio() {
             <div className="angle-wheel-center"><strong>{totalCount}</strong><small>PHOTOS</small></div>
           </div>
           <p className="muted scan-instruction">{message}</p>
-          <div className="scan-tips"><strong>For a good reconstruction</strong><ul><li>Use soft, even lighting; avoid moving shadows.</li><li>Choose a matte object with visible surface texture.</li><li>Keep the object stationary; move the camera around it and avoid changing zoom.</li><li>Overlap adjacent views by roughly 60–80%.</li><li>Use a plain, non-reflective background.</li></ul></div>
+          <div className="scan-tips"><strong>For a good reconstruction</strong><ul><li>Use a large diffuse key light directly above the figure, with gentle front fill; avoid hard side shadows.</li><li>Keep exposure, white balance and lights fixed for the entire photo set. Watch the live lighting indicator.</li><li>Choose a matte object with visible surface texture.</li><li>Keep the object stationary; move the camera around it and avoid changing zoom.</li><li>Overlap adjacent views by roughly 60–80%.</li><li>Use a plain, non-reflective background.</li></ul></div>
           <div className="scan-footer-actions">
             <button className="secondary-button" onClick={completeScan} disabled={busy || totalCount < 8 || scan.status !== 'capturing'}>Finish photo set</button>
             <button className="capture-button" onClick={exportScan} disabled={busy || totalCount === 0}>Export photos (.zip)</button>
