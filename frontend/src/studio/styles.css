@@ -144,3 +144,25 @@
 .ai-workflow-note p{margin:6px 0 0}
 @media(max-width:1050px){.ai-sculpt-layout{grid-template-columns:1fr}.ai-result-card{min-height:300px}}
 @media(max-width:700px){.ai-sculpt-studio{padding:16px}.ai-sculpt-studio>.scan-header{flex-direction:column}.generated-model-preview{height:320px}.ai-result-card{min-height:260px}}
+
+/* Mesh-conditioned AI sculpt workflow */
+.ai-workflow-tabs{display:flex;gap:6px;max-width:1280px;margin:0 auto 18px;padding:4px;border:1px solid #343c44;border-radius:6px;background:#111519;width:max-content;max-width:100%}
+.ai-workflow-tabs button{border:0;border-radius:4px;padding:9px 13px;background:transparent;color:#9da5ad;font-size:10px;cursor:pointer}
+.ai-workflow-tabs button.active{background:#34302c;color:#f0b18a}
+.mesh-conditioned-workspace{max-width:1280px;margin:0 auto;display:grid;gap:16px}
+.ai-mesh-intro{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding:15px 17px;border:1px solid #343c44;border-radius:8px;background:#1a1f25}
+.ai-mesh-intro h3{margin:4px 0 6px;font-size:15px}
+.ai-mesh-intro p{max-width:750px;margin:0;color:#929ba5;font-size:10px;line-height:1.6}
+.mesh-conditioned-grid{display:grid;grid-template-columns:minmax(320px,1fr) minmax(380px,1fr);gap:16px;align-items:start}
+.mesh-conditioned-grid>.ai-card{min-width:0}
+.mesh-file-input{display:block;width:100%;margin:8px 0 10px;padding:10px;border:1px dashed #59636c;border-radius:5px;background:#111519;color:#cbd1d6;font-size:10px}
+.mesh-preview-block{margin:12px 0}
+.mesh-preview-title{margin:0 0 7px;color:#aeb8c1;font-size:9px;font-weight:800;letter-spacing:.1em;text-transform:uppercase}
+.mesh-preview-block .generated-model-preview{height:320px}
+.mesh-result-card{min-height:450px}
+.mesh-part-summary{margin:12px 0;padding:12px;border:1px solid #3c5949;border-radius:5px;background:#18251d;color:#c4d6c9;font-size:10px;line-height:1.55}
+.mesh-part-summary strong{color:#9bc9a9}
+.mesh-part-summary p{margin:5px 0 0}
+.mesh-roadmap-note{margin-top:0}
+@media(max-width:1000px){.mesh-conditioned-grid{grid-template-columns:1fr}.mesh-result-card{min-height:300px}}
+@media(max-width:700px){.ai-workflow-tabs{width:100%}.ai-workflow-tabs button{flex:1;padding:8px 6px;font-size:9px}.ai-mesh-intro{flex-direction:column}.mesh-preview-block .generated-model-preview{height:270px}}
