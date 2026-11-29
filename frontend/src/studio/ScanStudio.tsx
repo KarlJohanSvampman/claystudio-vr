@@ -434,8 +434,8 @@ export function ScanStudio() {
             {turntablePhase === 'object' && <button className="secondary-button" onClick={() => { setTurntablePhase('background'); setStep(0); setMessage('Re-entering the background pass. Remove the sculpture and capture the empty platform at the required angles.') }}>Redo background pass</button>}
           </div>}
 
-          {captureMode === 'camera_orbit' && <div className="scan-progress"><div><span>Equator ring</span><strong>{equatorCount} / 24</strong></div><div className="progress-track"><i style={{ width: `${Math.min(100, equatorCount / 24 * 100)}%` }}/></div></div>
-          <div className="scan-progress"><div><span>Upper ring</span><strong>{upperCount} / 12</strong></div><div className="progress-track"><i style={{ width: `${Math.min(100, upperCount / 12 * 100)}%` }}/></div></div>}
+          {captureMode === 'camera_orbit' && <><div className="scan-progress"><div><span>Equator ring</span><strong>{equatorCount} / 24</strong></div><div className="progress-track"><i style={{ width: `${Math.min(100, equatorCount / 24 * 100)}%` }}/></div></div>
+          <div className="scan-progress"><div><span>Upper ring</span><strong>{upperCount} / 12</strong></div><div className="progress-track"><i style={{ width: `${Math.min(100, upperCount / 12 * 100)}%` }}/></div></div></>}
           {captureMode === 'camera_orbit' && <div className="ring-selector">
             <button className={ring === 'equator' ? 'ring-choice active' : 'ring-choice'} onClick={() => { setRing('equator'); setStep(equatorCount % 24) }}>Equator · 15° steps</button>
             <button className={ring === 'upper' ? 'ring-choice active' : 'ring-choice'} onClick={() => { setRing('upper'); setStep(upperCount % 12) }}>Upper · 30° steps</button>
