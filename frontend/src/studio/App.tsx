@@ -191,7 +191,7 @@ export default function App() {
         <div className="panel-heading">WORKSPACE</div>
         <button className={workspaceMode === 'animation' ? 'nav-item active' : 'nav-item'} onClick={() => setWorkspaceMode('animation')}>▣ <span>Animation Studio</span></button>
         <button className="nav-item" disabled>◉ <span>Capture Studio</span><em>SOON</em></button>
-        <button className={workspaceMode === 'scan' ? 'nav-item active' : 'nav-item'} onClick={() => setWorkspaceMode('scan')}>⬡ <span>3D Scanning</span></button>
+        <button className="nav-item" onClick={() => setWorkspaceMode('scan')}>⬡ <span>3D Scanning</span></button>
         <button className="nav-item" onClick={() => setWorkspaceMode('ai-sculpt')}>✦ <span>AI Sculpting</span></button>
         <button className="nav-item" disabled>☺ <span>Facial Studio</span><em>SOON</em></button>
         <div className="panel-divider"/>
@@ -228,7 +228,7 @@ export default function App() {
         <div className="camera-actions">
           {cameraStatus === 'Camera ready'
             ? <button className="secondary-button" onClick={disconnectCamera}>Disconnect camera</button>
-            : <button className="secondary-button" onClick={connectCamera}>Connect camera</button>}
+            : <button className="secondary-button" onClick={() => void connectCamera()}>Connect camera</button>}
           <button className="capture-button" onClick={captureFrame} disabled={cameraStatus !== 'Camera ready' || isPlaying}>● Capture frame</button>
         </div>
         {cameraError && <p className="error-message">{cameraError}</p>}
