@@ -3,16 +3,20 @@ import { PointCloudPreview } from './PointCloudPreview'
 
 const API = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000'
 type Ring = 'equator' | 'upper'
+type CaptureMode = 'camera_orbit' | 'turntable'
+type TurntablePhase = 'background' | 'object'
 type ObjectScale = 'face' | 'head' | 'full_body'
 type LightingStatus = 'calibrating' | 'good' | 'dark' | 'uneven' | 'changing' | 'glare'
 type LightingAssessment = { status: LightingStatus; brightness: number; darkFraction: number; clippedFraction: number; unevenness: number; change: number; darkestZone: string; tileLevels: number[] }
 type ObjectRegion = { left: number; top: number; width: number; height: number }
-type ScanManifest = { id: string; name: string; status: string; object_type?: ObjectScale; object_height_mm?: number; images: Array<{ filename: string; angle: number; ring: string }>; reconstruction?: { status: string; stage?: string; error?: string; note?: string; completed_at?: string } }
+type ScanManifest = { id: string; name: string; status: string; capture_mode?: CaptureMode; background_images?: Array<{ filename: string; angle: number; ring: string }>; object_type?: ObjectScale; object_height_mm?: number; images: Array<{ filename: string; angle: number; ring: string }>; reconstruction?: { status: string; stage?: string; error?: string; note?: string; completed_at?: string } }
 type SavedScan = { id: string; name: string; status: string; image_count: number; created_at: string }
 
 export function ScanStudio() {
   const [scanName, setScanName] = useState('ClayStudio scan')
   const [objectScale, setObjectScale] = useState<ObjectScale>('full_body')
+  const [captureMode, setCaptureMode] = useState<CaptureMode>('camera_orbit')
+  const [turntablePhase, setTurntablePhase] = useState<TurntablePhase>('background')
   const [objectHeightMm, setObjectHeightMm] = useState(170)
   const [lighting, setLighting] = useState<LightingAssessment>({ status: 'calibrating', brightness: 0, darkFraction: 0, clippedFraction: 0, unevenness: 0, change: 0, darkestZone: 'centre', tileLevels: Array(9).fill(0) })
   const [objectRegion, setObjectRegion] = useState<ObjectRegion>({ left: 18, top: 12, width: 64, height: 76 })
@@ -34,12 +38,14 @@ export function ScanStudio() {
   const lightingSamplesRef = useRef(0)
   const lightingAssessmentRef = useRef<LightingAssessment>({ status: 'calibrating', brightness: 0, darkFraction: 0, clippedFraction: 0, unevenness: 0, change: 0, darkestZone: 'centre', tileLevels: Array(9).fill(0) })
 
-  const ringSteps = ring === 'equator' ? 24 : 12
+  const ringSteps = captureMode === 'turntable' ? 24 : ring === 'equator' ? 24 : 12
   const angle = Math.round(step * (360 / ringSteps))
   const ringCount = scan?.images.filter(image => image.ring === ring).length ?? 0
   const totalCount = scan?.images.length ?? 0
   const equatorCount = scan?.images.filter(image => image.ring === 'equator').length ?? 0
   const upperCount = scan?.images.filter(image => image.ring === 'upper').length ?? 0
+  const backgroundCount = scan?.background_images?.filter(image => image.ring === 'equator').length ?? 0
+  const turntableObjectCount = scan?.images.filter(image => image.ring === 'equator').length ?? 0
 
   useEffect(() => {
     fetch(API + '/api/scans').then(response => response.ok ? response.json() : []).then(setSavedScans).catch(() => setSavedScans([]))
@@ -69,7 +75,7 @@ export function ScanStudio() {
     try {
       const response = await fetch(`${API}/api/scans`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: scanName.trim() || 'Untitled scan', object_type: objectScale, object_height_mm: objectHeightMm }),
+        body: JSON.stringify({ name: scanName.trim() || 'Untitled scan', capture_mode: captureMode, object_type: objectScale, object_height_mm: objectHeightMm }),
       })
       if (!response.ok) throw new Error((await response.json()).detail ?? 'Could not create scan session')
       const created = await response.json() as ScanManifest
@@ -77,8 +83,8 @@ export function ScanStudio() {
       lightingBaselineRef.current = null; lightingSamplesRef.current = 0
       setLighting({ status: 'calibrating', brightness: 0, darkFraction: 0, clippedFraction: 0, unevenness: 0, change: 0, darkestZone: 'centre', tileLevels: Array(9).fill(0) })
       setSavedScans(current => [{ id: created.id, name: created.name, status: created.status, image_count: 0, created_at: new Date().toISOString() }, ...current])
-      setRing('equator'); setStep(0)
-      setMessage('Scan session created. Connect your camera and follow the angle guide.')
+      setRing('equator'); setStep(0); setTurntablePhase('background')
+      setMessage(captureMode === 'turntable' ? 'Scan session created. Connect your fixed camera and begin the empty-platform reference pass.' : 'Scan session created. Connect your camera and follow the angle guide.')
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not create scan')
     } finally { setBusy(false) }
@@ -91,8 +97,11 @@ export function ScanStudio() {
       if (!response.ok) throw new Error('Could not open saved scan')
       const loaded = await response.json() as ScanManifest
       setScan(loaded)
+      const loadedMode = loaded.capture_mode ?? 'camera_orbit'
+      setCaptureMode(loadedMode)
+      setTurntablePhase(loadedMode === 'turntable' && (loaded.background_images?.filter(image => image.ring === 'equator').length ?? 0) >= 24 ? 'object' : 'background')
       lightingBaselineRef.current = null; lightingSamplesRef.current = 0
-      setLighting({ status: 'calibrating', brightness: 0, darkFraction: 0, clippedFraction: 0, unevenness: 0, change: 0, darkestZone: 'centre' })
+      setLighting({ status: 'calibrating', brightness: 0, darkFraction: 0, clippedFraction: 0, unevenness: 0, change: 0, darkestZone: 'centre', tileLevels: Array(9).fill(0) })
       setObjectScale(loaded.object_type ?? 'full_body')
       setObjectHeightMm(loaded.object_height_mm ?? 170)
       const equator = loaded.images.filter(image => image.ring === 'equator').length
@@ -100,7 +109,7 @@ export function ScanStudio() {
       const nextRing: Ring = equator < 24 ? 'equator' : 'upper'
       setRing(nextRing)
       setStep(nextRing === 'equator' ? equator % 24 : upper % 12)
-      setMessage('Saved scan reopened. Continue capturing or export the photo set.')
+      setMessage(loadedMode === 'turntable' ? 'Turntable scan reopened. Keep the camera fixed; capture any missing empty-platform references before the object pass.' : 'Saved scan reopened. Continue capturing or export the photo set.')
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not reopen scan')
     } finally { setBusy(false) }
@@ -131,7 +140,7 @@ export function ScanStudio() {
       setCameraReady(true)
       await refreshCameraDevices()
       lightingBaselineRef.current = null; lightingSamplesRef.current = 0
-      setLighting({ status: 'calibrating', brightness: 0, darkFraction: 0, clippedFraction: 0, unevenness: 0, change: 0, darkestZone: 'centre' })
+      setLighting({ status: 'calibrating', brightness: 0, darkFraction: 0, clippedFraction: 0, unevenness: 0, change: 0, darkestZone: 'centre', tileLevels: Array(9).fill(0) })
       setMessage('Camera ready. Lighting monitor is calibrating; keep the object and overhead light fixed while you capture.')
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not access camera')
@@ -236,6 +245,20 @@ export function ScanStudio() {
       form.append('file', blob, `view_${ring}_${String(angle).padStart(3, '0')}.jpg`)
       form.append('angle', String(angle))
       form.append('ring', ring)
+      if (captureMode === 'turntable' && turntablePhase === 'background') {
+        const response = await fetch(`${API}/api/scans/${scan.id}/background-images`, { method: 'POST', body: form })
+        if (!response.ok) {
+          const body = await response.json().catch(() => ({}))
+          throw new Error(body.detail ?? 'Could not save empty-platform reference')
+        }
+        const result = await response.json()
+        setScan(current => current ? { ...current, background_images: [...(current.background_images ?? []).filter(item => !(item.angle === angle && item.ring === ring)), result.background] } : current)
+        const nextStep = step + 1
+        setStep(nextStep % ringSteps)
+        setMessage(`Saved empty-platform reference at ${angle}°. Rotate the platform by 15° without moving the camera. Background pass: ${Math.min(nextStep, 24)} / 24.`)
+        if (nextStep >= 24) setMessage('Empty-platform reference pass complete. Place the sculpture on the platform without moving the camera, then switch to the object pass.')
+        return
+      }
       const track = streamRef.current?.getVideoTracks()[0]
       const rawSettings = track?.getSettings() ?? {}
       const cameraSettings: Record<string, unknown> = {}
@@ -248,6 +271,8 @@ export function ScanStudio() {
         object_height_mm: scan.object_height_mm ?? objectHeightMm,
         camera_settings: cameraSettings,
         lighting: lightingAssessmentRef.current,
+        capture_mode: captureMode,
+        turntable_phase: turntablePhase,
       }))
       const response = await fetch(`${API}/api/scans/${scan.id}/images`, { method: 'POST', body: form })
       if (!response.ok) {
@@ -263,7 +288,7 @@ export function ScanStudio() {
       setLastImage(previewUrl)
       const nextStep = (step + 1) % ringSteps
       setStep(nextStep)
-      setMessage(result.quality_warning || (lightingAssessmentRef.current.status !== 'good' ? 'Photo saved, but lighting needs attention: ' + lightingAssessmentRef.current.status + '. ' : '') + `Saved view at ${angle}°. Move the camera approximately ${Math.round(360 / ringSteps)}° around the stationary object for the next overlapping view.`)
+      setMessage(result.quality_warning || (lightingAssessmentRef.current.status !== 'good' ? 'Photo saved, but lighting needs attention: ' + lightingAssessmentRef.current.status + '. ' : '') + (captureMode === 'turntable' ? `Saved turntable view at ${angle}°. Rotate the platform 15° while keeping the camera fixed. Foreground mask: ${Math.round((result.image.foreground_fraction ?? 0) * 100)}%.` : `Saved view at ${angle}°. Move the camera approximately ${Math.round(360 / ringSteps)}° around the stationary object for the next overlapping view.`))
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Capture failed')
     } finally { setBusy(false) }
@@ -323,13 +348,19 @@ export function ScanStudio() {
       <div><div className="panel-heading">3D WORKSHOP / PHOTOGRAMMETRY</div><h2>Object scanning</h2><p className="muted">Capture a set of overlapping photographs to reconstruct a 3D object.</p></div>
       <span className="stage-badge">DESKTOP SCAN MODE</span>
     </div>
-    <div className="scan-notice"><strong>Photogrammetry capture</strong><span>Capture overlapping photographs, then run CPU-based COLMAP reconstruction to estimate camera poses and create a sparse colored point cloud. Dense surface and textured mesh generation will follow in a later GPU-enabled milestone.</span></div>
+    <div className="scan-notice"><strong>Photogrammetry capture</strong><span>{captureMode === 'turntable' ? 'Keep the camera locked in place and rotate the platform in 15° increments. Background-reference masks suppress the fixed scene so COLMAP can focus on the rotating sculpture.' : 'Capture overlapping photographs, then run CPU-based COLMAP reconstruction to estimate camera poses and create a sparse colored point cloud.'} Dense surface and textured mesh generation will follow in a later GPU-enabled milestone.</span></div>
     {!scan ? <div className="scan-start-card">
       <div className="scan-start-icon">⬡</div>
       <h3>Start a new scan</h3>
-      <p>Place a textured object on a steady surface. Keep the object still and move the camera around it between photographs.</p>
+      <p>{captureMode === 'turntable' ? 'Mount the camera securely and centre the rotating platform in frame. ClayStudio will capture an empty-platform reference pass first, then compare the object photos against those references to mask the static background.' : 'Place a textured object on a steady surface. Keep the object still and move the camera around it between photographs.'}</p>
       <label className="field-label" htmlFor="scan-name">Scan name</label>
       <input id="scan-name" value={scanName} onChange={event => setScanName(event.target.value)} maxLength={120}/>
+      <label className="field-label" htmlFor="scan-capture-mode">Capture method</label>
+      <select id="scan-capture-mode" value={captureMode} onChange={event => setCaptureMode(event.target.value as CaptureMode)}>
+        <option value="camera_orbit">Move camera around stationary sculpture</option>
+        <option value="turntable">Fixed camera · rotating platform</option>
+      </select>
+      <small className="muted">{captureMode === 'turntable' ? 'Requires two passes: photograph the empty platform at each angle, then repeat those angles with the sculpture. The references let ClayStudio mask the static background for COLMAP.' : 'Keep the sculpture still and move the camera around it.'}</small>
       <label className="field-label" htmlFor="scan-object-scale">Sculpture scale</label>
       <select id="scan-object-scale" value={objectScale} onChange={event => { const value = event.target.value as ObjectScale; setObjectScale(value); setObjectHeightMm(value === 'face' ? 80 : value === 'head' ? 90 : 170) }}>
         <option value="face">Face close-up · about 8 cm</option>
@@ -384,26 +415,38 @@ export function ScanStudio() {
             {cameraReady
               ? <button className="secondary-button" onClick={disconnectCamera}>Disconnect camera</button>
               : <button className="secondary-button" onClick={() => void connectCamera()}>Connect camera</button>}
-            <button className="capture-button" onClick={captureView} disabled={!cameraReady || busy || scan.status !== 'capturing'}>● Capture scan view</button>
+            <button className="capture-button" onClick={captureView} disabled={!cameraReady || busy || scan.status !== 'capturing' || (captureMode === 'turntable' && turntablePhase === 'object' && turntableObjectCount >= 24) || (captureMode === 'turntable' && turntablePhase === 'background' && backgroundCount >= 24)}>● {captureMode === 'turntable' && turntablePhase === 'background' ? 'Capture empty platform' : 'Capture scan view'}</button>
           </div>
           {lastImage && <div className="last-capture"><img src={lastImage} alt="Last captured scan view"/><span>Last uploaded view</span></div>}
         </div>
         <div className="scan-guide">
           <div className="panel-heading">CAPTURE PLAN</div>
-          <div className="scan-progress"><div><span>Equator ring</span><strong>{equatorCount} / 24</strong></div><div className="progress-track"><i style={{ width: `${Math.min(100, equatorCount / 24 * 100)}%` }}/></div></div>
-          <div className="scan-progress"><div><span>Upper ring</span><strong>{upperCount} / 12</strong></div><div className="progress-track"><i style={{ width: `${Math.min(100, upperCount / 12 * 100)}%` }}/></div></div>
-          <div className="ring-selector">
+          {captureMode === 'turntable' && <div className="turntable-phase-card">
+            <div className="panel-heading">TURNTABLE CAPTURE</div>
+            <div className="turntable-phase-tabs">
+              <span className={turntablePhase === 'background' ? 'active' : ''}>1 · Empty platform</span>
+              <span className={turntablePhase === 'object' ? 'active' : ''}>2 · Sculpture</span>
+            </div>
+            <p>{turntablePhase === 'background' ? 'Photograph the empty platform at all 24 positions. Keep the camera, tripod, lighting and exposure fixed. Rotate only the platform.' : 'Place the sculpture on the platform. Repeat the same 24 positions and let it settle before each photo. The matching empty-platform frames are used to create foreground masks.'}</p>
+            <div className="scan-progress"><div><span>{turntablePhase === 'background' ? 'Background references' : 'Object views'}</span><strong>{turntablePhase === 'background' ? backgroundCount : turntableObjectCount} / 24</strong></div><div className="progress-track"><i style={{ width: `${Math.min(100, (turntablePhase === 'background' ? backgroundCount : turntableObjectCount) / 24 * 100)}%` }}/></div></div>
+            {turntablePhase === 'background' && backgroundCount >= 24 && <button className="capture-button" onClick={() => { setTurntablePhase('object'); setStep(0); setMessage('Background pass complete. Place the sculpture on the platform, then capture the same 24 angles. Do not move the camera or lighting.') }}>Background pass complete · start object pass →</button>}
+            {turntablePhase === 'object' && <button className="secondary-button" onClick={() => { setTurntablePhase('background'); setStep(0); setMessage('Re-entering the background pass. Remove the sculpture and capture the empty platform at the required angles.') }}>Redo background pass</button>}
+          </div>}
+
+          {captureMode === 'camera_orbit' && <div className="scan-progress"><div><span>Equator ring</span><strong>{equatorCount} / 24</strong></div><div className="progress-track"><i style={{ width: `${Math.min(100, equatorCount / 24 * 100)}%` }}/></div></div>
+          <div className="scan-progress"><div><span>Upper ring</span><strong>{upperCount} / 12</strong></div><div className="progress-track"><i style={{ width: `${Math.min(100, upperCount / 12 * 100)}%` }}/></div></div>}
+          {captureMode === 'camera_orbit' && <div className="ring-selector">
             <button className={ring === 'equator' ? 'ring-choice active' : 'ring-choice'} onClick={() => { setRing('equator'); setStep(equatorCount % 24) }}>Equator · 15° steps</button>
             <button className={ring === 'upper' ? 'ring-choice active' : 'ring-choice'} onClick={() => { setRing('upper'); setStep(upperCount % 12) }}>Upper · 30° steps</button>
-          </div>
+          </div>}
           <div className="angle-wheel" aria-label={`Capture position ${angle} degrees`}>
             {Array.from({ length: ringSteps }, (_, index) => <span key={index} className={index < ringCount ? 'angle-dot done' : index === step ? 'angle-dot current' : 'angle-dot'} style={{ transform: `rotate(${index * 360 / ringSteps}deg) translateY(-75px)` }}/>)}
             <div className="angle-wheel-center"><strong>{totalCount}</strong><small>PHOTOS</small></div>
           </div>
           <p className="muted scan-instruction">{message}</p>
-          <div className="scan-tips"><strong>For a good reconstruction</strong><ul><li>Use a large diffuse key light directly above the figure, with gentle front fill; avoid hard side shadows.</li><li>Keep exposure, white balance and lights fixed for the entire photo set. Watch the live lighting indicator.</li><li>Choose a matte object with visible surface texture.</li><li>Keep the object stationary; move the camera around it and avoid changing zoom.</li><li>Keep the figure filling most of the frame without cropping it; move closer for apple-sized face/head details and use a macro-capable lens if needed.</li><li>Overlap adjacent views by roughly 60–80%.</li><li>Use a plain, non-reflective background.</li></ul></div>
+          <div className="scan-tips"><strong>For a good reconstruction</strong><ul><li>Use a large diffuse key light directly above the figure, with gentle front fill; avoid hard side shadows.</li><li>Keep exposure, white balance and lights fixed for the entire photo set. Watch the live lighting indicator.</li><li>Choose a matte object with visible surface texture.</li><li>{captureMode === 'turntable' ? 'Lock the camera and rotate only the platform. Repeat the exact same 24 platform positions for both passes; keep tripod, framing, zoom, focus and lighting unchanged.' : 'Keep the object stationary; move the camera around it and avoid changing zoom.'}</li><li>Keep the figure filling most of the frame without cropping it; move closer for apple-sized face/head details and use a macro-capable lens if needed.</li><li>Overlap adjacent views by roughly 60–80%.</li><li>Use a plain, non-reflective background.</li></ul></div>
           <div className="scan-footer-actions">
-            <button className="secondary-button" onClick={completeScan} disabled={busy || totalCount < 8 || scan.status !== 'capturing'}>Finish photo set</button>
+            <button className="secondary-button" onClick={completeScan} disabled={busy || totalCount < (captureMode === 'turntable' ? 12 : 8) || (captureMode === 'turntable' && (backgroundCount < 24 || turntableObjectCount < 12)) || scan.status !== 'capturing'}>Finish photo set</button>
             <button className="capture-button" onClick={exportScan} disabled={busy || totalCount === 0}>Export photos (.zip)</button>
           </div>
           <div className="reconstruction-actions">
@@ -421,7 +464,7 @@ export function ScanStudio() {
           </div>
         </div>
       </div>
-      <div className="scan-session-footer"><span>SESSION {scan.id.slice(0, 8).toUpperCase()} · {scan.status.toUpperCase()}</span><span>{totalCount} uploaded images · saved to backend storage</span></div>
+      <div className="scan-session-footer"><span>SESSION {scan.id.slice(0, 8).toUpperCase()} · {scan.status.toUpperCase()}</span><span>{totalCount} object images{captureMode === 'turntable' ? ` · ${backgroundCount} background references` : ''} · saved to backend storage</span></div>
     </>}
     {error && <p className="error-message" role="alert">{error}</p>}
   </section>
