@@ -102,3 +102,45 @@
 
 /* Camera input selection */
 .camera-device-picker{margin-top:10px;padding:9px;border:1px solid #343c44;border-radius:6px;background:#171c21}.camera-device-picker select{display:block;width:100%;padding:9px;background:#111519;border:1px solid #454e57;border-radius:5px;color:#e0e4e8;font-size:11px}.camera-device-picker small{display:block;margin-top:6px;font-size:9px;line-height:1.45}
+
+/* AI sculpting workspace */
+.app-shell.scan-mode{grid-template-rows:68px minmax(0,1fr)}
+.ai-sculpt-studio{min-height:0;overflow:auto;padding:22px 26px;background:#14181d}
+.ai-sculpt-studio>.scan-header,.ai-sculpt-layout{max-width:1280px;margin-left:auto;margin-right:auto}
+.ai-provider-badge{display:inline-flex;align-items:center;padding:7px 10px;border:1px solid #6b5140;border-radius:5px;color:#d9a17e;font-size:8px;font-weight:800;letter-spacing:.1em;white-space:nowrap}
+.ai-provider-badge.ready{border-color:#426b55;color:#8dc49f}
+.ai-sculpt-layout{display:grid;grid-template-columns:minmax(310px,.9fr) minmax(380px,1.1fr);gap:18px;align-items:start}
+.ai-sculpt-inputs,.ai-result-column{display:grid;gap:16px;min-width:0}
+.ai-card{min-width:0;padding:17px;border:1px solid #343c44;border-radius:8px;background:#1a1f25}
+.ai-card select,.ai-card textarea{display:block;width:100%;padding:10px;background:#111519;border:1px solid #454e57;border-radius:5px;color:#e0e4e8;font-size:11px}
+.ai-card textarea{resize:vertical;line-height:1.55;min-height:110px}
+.ai-source-image{display:block;width:100%;max-height:300px;object-fit:contain;margin-top:12px;border:1px solid #414951;border-radius:6px;background:#0b0e11}
+.ai-card input[type=range]{width:100%;accent-color:#d29470}
+.ai-prompt-meta,.ai-range-labels{display:flex;justify-content:space-between;gap:10px;color:#7f8993;font-size:9px;margin-top:7px}
+.ai-range-labels{margin-top:5px}
+.ai-generate-button{margin-top:18px}
+.ai-empty-source,.ai-result-placeholder{min-height:210px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:18px;border:1px dashed #46515b;border-radius:6px;color:#aeb5bc}
+.ai-empty-source strong,.ai-result-placeholder strong{font-size:12px}
+.ai-empty-source p,.ai-result-placeholder p{max-width:350px;color:#828c96;font-size:10px;line-height:1.6}
+.ai-result-placeholder span{font-size:32px;color:#d29470;margin-bottom:12px}
+.ai-result-card{min-height:460px}
+.ai-progress{padding:18px 0}
+.ai-progress-heading{display:flex;justify-content:space-between;gap:10px;color:#cbd1d6;font-size:11px;margin-bottom:10px}
+.ai-progress-heading span{color:#e3aa86;font-variant-numeric:tabular-nums}
+.ai-progress .muted{margin-top:12px}
+.ai-error{padding:14px;border:1px solid #754d48;border-radius:6px;background:#2b1d1c;color:#e6a194;font-size:11px;overflow-wrap:anywhere}
+.ai-error p{line-height:1.5}
+.generated-model-preview{position:relative;height:430px;overflow:hidden;border:1px solid #3d4852;border-radius:6px;background:#10151a}
+.generated-model-preview canvas{display:block}
+.ai-result-actions{display:flex;justify-content:flex-end}
+.ai-reference-result{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:12px;padding:10px;border:1px solid #343c44;border-radius:6px;background:#151a1f}
+.ai-reference-result div{min-width:0}
+.ai-reference-result strong,.ai-reference-result small{display:block}
+.ai-reference-result strong{font-size:10px}
+.ai-reference-result small{margin-top:5px;color:#828c96;font-size:9px}
+.ai-reference-result img{width:90px;height:76px;object-fit:cover;border-radius:4px;background:#090b0d}
+.ai-workflow-note{padding:13px 15px;border:1px solid #5a493c;border-radius:6px;background:#28231f;color:#b9b0a7;font-size:10px;line-height:1.6}
+.ai-workflow-note strong{color:#e3aa86}
+.ai-workflow-note p{margin:6px 0 0}
+@media(max-width:1050px){.ai-sculpt-layout{grid-template-columns:1fr}.ai-result-card{min-height:300px}}
+@media(max-width:700px){.ai-sculpt-studio{padding:16px}.ai-sculpt-studio>.scan-header{flex-direction:column}.generated-model-preview{height:320px}.ai-result-card{min-height:260px}}
