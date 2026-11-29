@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { GeneratedModelPreview } from './GeneratedModelPreview'\nimport { SoftBodyAuthoring } from './SoftBodyAuthoring'
+import { GeneratedModelPreview } from './GeneratedModelPreview'
+import { SoftBodyAuthoring } from './SoftBodyAuthoring'
 
 const API = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000'
 type SourceImage = { filename: string; angle: number; ring: string }
