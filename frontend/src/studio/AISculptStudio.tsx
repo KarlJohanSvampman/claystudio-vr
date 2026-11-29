@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { GeneratedModelPreview } from './GeneratedModelPreview'
+import { MeshConditionedStudio } from './MeshConditionedStudio'
 
 const API = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000'
 type SourceImage = { filename: string; angle: number; ring: string; captured_at?: string }
@@ -10,6 +11,7 @@ type SculptJob = {
 }
 
 export function AISculptStudio() {
+  const [workflow, setWorkflow] = useState<'image' | 'mesh'>('image')
   const [scans, setScans] = useState<SourceScan[]>([])
   const [scanId, setScanId] = useState('')
   const [imageFilename, setImageFilename] = useState('')
@@ -84,7 +86,8 @@ export function AISculptStudio() {
       <span className={apiConfigured ? 'ai-provider-badge ready' : 'ai-provider-badge'}>{apiConfigured === null ? 'CHECKING PROVIDER' : apiConfigured ? 'TRIPO CONNECTED' : 'PROVIDER NOT CONFIGURED'}</span>
     </header>
 
-    <div className="ai-sculpt-layout">
+    <div className="ai-workflow-tabs"><button className={workflow === 'image' ? 'active' : ''} onClick={() => setWorkflow('image')}>Image-guided generation</button><button className={workflow === 'mesh' ? 'active' : ''} onClick={() => setWorkflow('mesh')}>Mesh-conditioned workflow</button></div>
+    {workflow === 'mesh' ? <MeshConditionedStudio apiConfigured={apiConfigured}/> : <div className="ai-sculpt-layout">
       <div className="ai-sculpt-inputs">
         <section className="ai-card">
           <div className="panel-heading">01 · CHOOSE A SCAN</div>
@@ -140,7 +143,6 @@ export function AISculptStudio() {
         </section>
         {error && <p className="error-message">{error}</p>}
         <div className="ai-workflow-note"><strong>What this first version does</strong><p>It sends your selected scan photo and prompt to Tripo's cloud API, edits that image, generates four consistent views and builds a new 3D model. It does not yet deform the original scan's vertices or guarantee exact silhouette preservation. Your source scan remains untouched.</p></div>
-      </div>
-    </div>
+      </div>}
   </section>
 }
