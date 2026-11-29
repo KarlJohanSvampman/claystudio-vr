@@ -139,7 +139,7 @@ export function AISculptStudio() {
           {job?.status === 'queued' && <p className="muted">Waiting for the generation worker…</p>}
         </section>
         {error && <p className="error-message">{error}</p>}
-        <div className="ai-workflow-note"><strong>What this first version does</strong><p>It uses your scan photo as a visual reference, edits that image according to the prompt, generates four consistent views and builds a new 3D model. It does not yet deform the original scan's vertices or guarantee exact silhouette preservation. Your source scan remains untouched.</p></div>
+        <div className="ai-workflow-note"><strong>What this first version does</strong><p>It sends your selected scan photo and prompt to Tripo's cloud API, edits that image, generates four consistent views and builds a new 3D model. It does not yet deform the original scan's vertices or guarantee exact silhouette preservation. Your source scan remains untouched.</p></div>
       </div>
     </div>
   </section>
