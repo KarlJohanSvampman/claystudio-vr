@@ -30,7 +30,7 @@ export function ScanStudio() {
   const lastImageUrlRef = useRef<string | null>(null)
   const lightingBaselineRef = useRef<number | null>(null)
   const lightingSamplesRef = useRef(0)
-  const lightingAssessmentRef = useRef<LightingAssessment>({ status: 'calibrating', brightness: 0, darkFraction: 0, clippedFraction: 0, unevenness: 0, change: 0 })
+  const lightingAssessmentRef = useRef<LightingAssessment>({ status: 'calibrating', brightness: 0, darkFraction: 0, clippedFraction: 0, unevenness: 0, change: 0, darkestZone: 'centre' })
 
   const ringSteps = ring === 'equator' ? 24 : 12
   const angle = Math.round(step * (360 / ringSteps))
@@ -73,7 +73,7 @@ export function ScanStudio() {
       const created = await response.json() as ScanManifest
       setScan(created)
       lightingBaselineRef.current = null; lightingSamplesRef.current = 0
-      setLighting({ status: 'calibrating', brightness: 0, darkFraction: 0, clippedFraction: 0, unevenness: 0, change: 0 })
+      setLighting({ status: 'calibrating', brightness: 0, darkFraction: 0, clippedFraction: 0, unevenness: 0, change: 0, darkestZone: 'centre' })
       setSavedScans(current => [{ id: created.id, name: created.name, status: created.status, image_count: 0, created_at: new Date().toISOString() }, ...current])
       setRing('equator'); setStep(0)
       setMessage('Scan session created. Connect your camera and follow the angle guide.')
@@ -90,7 +90,7 @@ export function ScanStudio() {
       const loaded = await response.json() as ScanManifest
       setScan(loaded)
       lightingBaselineRef.current = null; lightingSamplesRef.current = 0
-      setLighting({ status: 'calibrating', brightness: 0, darkFraction: 0, clippedFraction: 0, unevenness: 0, change: 0 })
+      setLighting({ status: 'calibrating', brightness: 0, darkFraction: 0, clippedFraction: 0, unevenness: 0, change: 0, darkestZone: 'centre' })
       setObjectScale(loaded.object_type ?? 'full_body')
       setObjectHeightMm(loaded.object_height_mm ?? 170)
       const equator = loaded.images.filter(image => image.ring === 'equator').length
@@ -129,7 +129,7 @@ export function ScanStudio() {
       setCameraReady(true)
       await refreshCameraDevices()
       lightingBaselineRef.current = null; lightingSamplesRef.current = 0
-      setLighting({ status: 'calibrating', brightness: 0, darkFraction: 0, clippedFraction: 0, unevenness: 0, change: 0 })
+      setLighting({ status: 'calibrating', brightness: 0, darkFraction: 0, clippedFraction: 0, unevenness: 0, change: 0, darkestZone: 'centre' })
       setMessage('Camera ready. Lighting monitor is calibrating; keep the object and overhead light fixed while you capture.')
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not access camera')
@@ -147,7 +147,7 @@ export function ScanStudio() {
     if (videoRef.current) videoRef.current.srcObject = null
     setCameraReady(false)
     lightingBaselineRef.current = null; lightingSamplesRef.current = 0
-    setLighting({ status: 'calibrating', brightness: 0, darkFraction: 0, clippedFraction: 0, unevenness: 0, change: 0 })
+    setLighting({ status: 'calibrating', brightness: 0, darkFraction: 0, clippedFraction: 0, unevenness: 0, change: 0, darkestZone: 'centre' })
   }
 
   useEffect(() => {
@@ -364,7 +364,7 @@ export function ScanStudio() {
           <div className="camera-actions">
             {cameraReady
               ? <button className="secondary-button" onClick={disconnectCamera}>Disconnect camera</button>
-              : <button className="secondary-button" onClick={connectCamera}>Connect camera</button>}
+              : <button className="secondary-button" onClick={() => void connectCamera()}>Connect camera</button>}
             <button className="capture-button" onClick={captureView} disabled={!cameraReady || busy || scan.status !== 'capturing'}>● Capture scan view</button>
           </div>
           {lastImage && <div className="last-capture"><img src={lastImage} alt="Last captured scan view"/><span>Last uploaded view</span></div>}
