@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { GeneratedModelPreview } from './GeneratedModelPreview'
+import { GeneratedModelPreview } from './GeneratedModelPreview'\nimport { SoftBodyAuthoring } from './SoftBodyAuthoring'
 
 const API = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000'
 type SourceImage = { filename: string; angle: number; ring: string }
@@ -204,6 +204,8 @@ export function MeshConditionedStudio({ apiConfigured }: { apiConfigured: boolea
         {error && <p className="error-message">{error}</p>}
       </div>
     </div>
+
+    {job?.status === 'complete' && <SoftBodyAuthoring jobId={job.id} modelUrl={segmentedUrl}/>}
 
     <div className="ai-workflow-note mesh-roadmap-note"><strong>Why this milestone matters</strong><p>ClayStudio now has a geometry-first path: four original scan photographs are used to reconstruct a textured GLB, or an existing GLB can be supplied directly. That actual mesh is then uploaded to Tripo for semantic part segmentation, and the original source is kept separately. The current public mesh API supports segmentation and missing-geometry completion, but does not expose a general natural-language operation that reshapes arbitrary existing vertices. Prompt-guided geometry changes and painted-region edits are the next layer; this establishes the scan-to-mesh and part-structure foundation they need.</p></div>
   </div>
