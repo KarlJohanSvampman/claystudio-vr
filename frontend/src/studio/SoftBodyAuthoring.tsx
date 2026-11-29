@@ -114,7 +114,7 @@ export function SoftBodyAuthoring({ jobId, modelUrl }: { jobId: string; modelUrl
     <div className="soft-body-editor-grid">
       <div className="soft-body-controls">
         <div className="soft-body-region-list">
-          {regions.map(region => <button key={region.id} className={'soft-body-region-item ' + (activeId === region.id ? 'active' : '')} onClick={() => setActiveId(region.id)}>
+          {regions.map(region => <button key={region.id} className={'soft-body-region-item ' + (activeId === region.id ? 'active' : '')} onClick={() => setActiveId(activeId === region.id ? '' : region.id)}>
             <i style={{ background: region.color }}/><span><strong>{region.name}</strong><small>{KINDS.find(kind => kind.value === region.kind)?.label} · {region.vertex_indices.length.toLocaleString()} verts</small></span>
           </button>)}
           {!regions.length && <p className="muted">No regions yet. Add one for each cloth panel, hair mass, tail, floppy ear or other flexible part.</p>}
@@ -152,7 +152,7 @@ export function SoftBodyAuthoring({ jobId, modelUrl }: { jobId: string; modelUrl
           <label>Brush <strong>{brushRadius.toFixed(2)}</strong><input type="range" min="0.015" max="0.3" step="0.005" value={brushRadius} onChange={event => setBrushRadius(Number(event.target.value))}/></label>
         </div>
         <SoftBodyRegionPainter url={modelUrl} regions={regions} activeRegionId={activeId} brushRadius={brushRadius} onPaint={paint}/>
-        <p className="muted">Select a region, then click or drag across the model to paint. Orbit with the right mouse button or when no region is active. The mask is stored as mesh-local vertex indices, so it remains tied to this exact generated GLB.</p>
+        <p className="muted">Select a region, then click or drag across the model to paint. Click the selected region again to leave paint mode and orbit the model. The mask is stored as mesh-local vertex indices, so it remains tied to this exact generated GLB.</p>
         <div className="soft-body-actions">
           <button className="capture-button" disabled={busy || !regions.length} onClick={() => void save()}>{busy ? 'Saving…' : 'Save region setup'}</button>
           <button className="secondary-button" disabled={!regions.length} onClick={exportJson}>Export region JSON</button>
