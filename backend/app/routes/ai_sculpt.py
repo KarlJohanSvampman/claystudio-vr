@@ -9,7 +9,7 @@ from uuid import uuid4
 import cv2
 import httpx
 import numpy as np
-from fastapi import APIRouter, BackgroundTasks, HTTPException
+from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
@@ -301,3 +301,156 @@ def get_sculpt_reference(job_id: str):
     if not image_path.is_file():
         raise HTTPException(status_code=404, detail="Edited reference is missing")
     return FileResponse(image_path, media_type="image/png")
+
+
+
+# Mesh-conditioned preparation: the original GLB is retained and Tripo's
+# semantic mesh segmentation produces an editable, part-separated GLB.
+MAX_MODEL_BYTES = 150 * 1024 * 1024
+GLB_MAGIC = b"glTF"
+IDENTITY_TRANSFORM = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+
+
+def _upload_model(client: httpx.Client, model_path: Path) -> str:
+    with model_path.open("rb") as source:
+        data = _api_json(
+            client,
+            "POST",
+            "/files",
+            files={"file": (model_path.name, source, "model/gltf-binary")},
+        )
+    token = data.get("file_token")
+    if not token:
+        raise RuntimeError("Tripo did not return a file token for the source GLB.")
+    return token
+
+
+def _run_mesh_segment_job(job_id: str, prompt: str) -> None:
+    path = JOB_ROOT / job_id
+    job = json.loads((path / "job.json").read_text(encoding="utf-8"))
+    try:
+        job["status"] = "running"
+        job["stage"] = "Uploading original mesh"
+        job["progress"] = 5
+        _write_job(path, job)
+        source_path = path / "source-model.glb"
+        if not source_path.is_file():
+            raise RuntimeError("The uploaded source mesh is missing.")
+
+        with httpx.Client(timeout=httpx.Timeout(180.0, connect=30.0), follow_redirects=True) as client:
+            file_token = _upload_model(client, source_path)
+            job["stage"] = "AI is identifying mesh parts"
+            job["progress"] = 15
+            _write_job(path, job)
+            task_id = _create_task(client, "/mesh/smartsegment", {
+                "seg_type": "model",
+                "input": file_token,
+                "transform": IDENTITY_TRANSFORM,
+                "granularity": "fine",
+                "hint": prompt[:500],
+            })
+            result = _wait_task(client, task_id, path, job, "Segmenting the source mesh", 15, 75)
+            output = result.get("output") or {}
+            model_url = output.get("seg_model_url") or output.get("model_url")
+            if not model_url:
+                raise RuntimeError("Tripo segmentation completed without returning a segmented GLB.")
+            response = client.get(model_url)
+            response.raise_for_status()
+            content = response.content
+            if not content.startswith(GLB_MAGIC):
+                raise RuntimeError("Tripo returned a file that is not a valid GLB model.")
+            (path / "segmented-model.glb").write_bytes(content)
+
+            mask_url = output.get("mask_url")
+            if mask_url:
+                mask_response = client.get(mask_url)
+                mask_response.raise_for_status()
+                (path / "segmentation-mask.png").write_bytes(mask_response.content)
+
+        job["status"] = "complete"
+        job["stage"] = "Mesh parts identified"
+        job["progress"] = 100
+        job["completed_at"] = _now()
+        job["segmented_model_file"] = "segmented-model.glb"
+        job["segmentation_prompt"] = output.get("prompt")
+        job["segmentation_task_id"] = output.get("seg_task_id")
+        job["model_task_id"] = output.get("model_task_id")
+        job["has_mask"] = bool(output.get("mask_url"))
+        job["note"] = "The original mesh was uploaded as the geometry source and retained unchanged. This operation identifies and separates semantic parts; it does not yet reshape geometry from a freeform prompt. The hint guides part identification."
+        _write_job(path, job)
+    except Exception as error:
+        job["status"] = "failed"
+        job["stage"] = "Mesh processing failed"
+        job["error"] = str(error)[:1200]
+        _write_job(path, job)
+
+
+@router.post("/mesh-jobs", status_code=202)
+async def create_mesh_conditioned_job(
+    background_tasks: BackgroundTasks,
+    file: UploadFile = File(...),
+    prompt: str = Form(..., min_length=3, max_length=500),
+):
+    if not os.getenv("TRIPO_API_KEY", "").strip():
+        raise HTTPException(status_code=503, detail="AI sculpting is not configured. Set TRIPO_API_KEY in the backend environment.")
+    if Path(file.filename or "").suffix.lower() != ".glb":
+        raise HTTPException(status_code=415, detail="Upload a .glb mesh. Other formats can be converted to GLB before using this workflow.")
+    content = await file.read(MAX_MODEL_BYTES + 1)
+    if len(content) > MAX_MODEL_BYTES:
+        raise HTTPException(status_code=413, detail="GLB file exceeds Tripo's 150 MB model upload limit.")
+    if len(content) < 20 or not content.startswith(GLB_MAGIC):
+        raise HTTPException(status_code=400, detail="The uploaded file is not a valid binary glTF (GLB) mesh.")
+    job_id = str(uuid4())
+    path = JOB_ROOT / job_id
+    path.mkdir(parents=True, exist_ok=False)
+    (path / "source-model.glb").write_bytes(content)
+    job = {
+        "id": job_id,
+        "type": "mesh_segment",
+        "status": "queued",
+        "stage": "Waiting for mesh worker",
+        "progress": 0,
+        "source_filename": Path(file.filename or "source.glb").name,
+        "source_bytes": len(content),
+        "prompt": prompt.strip(),
+        "created_at": _now(),
+        "updated_at": _now(),
+    }
+    _write_job(path, job)
+    background_tasks.add_task(_run_mesh_segment_job, job_id, prompt.strip())
+    return job
+
+
+@router.get("/mesh-jobs/{job_id}")
+def get_mesh_conditioned_job(job_id: str):
+    return _read_job(_job_dir(job_id))
+
+
+@router.get("/mesh-jobs/{job_id}/source")
+def get_mesh_conditioned_source(job_id: str):
+    path = _job_dir(job_id)
+    source_path = path / "source-model.glb"
+    if not source_path.is_file():
+        raise HTTPException(status_code=404, detail="Source mesh is missing")
+    return FileResponse(source_path, media_type="model/gltf-binary", filename="claystudio-source.glb")
+
+
+@router.get("/mesh-jobs/{job_id}/segmented")
+def get_mesh_conditioned_result(job_id: str):
+    path = _job_dir(job_id)
+    job = _read_job(path)
+    if job.get("status") != "complete":
+        raise HTTPException(status_code=409, detail="Segmented mesh is not ready")
+    model_path = path / "segmented-model.glb"
+    if not model_path.is_file():
+        raise HTTPException(status_code=404, detail="Segmented mesh file is missing")
+    return FileResponse(model_path, media_type="model/gltf-binary", filename="claystudio-segmented-mesh.glb")
+
+
+@router.get("/mesh-jobs/{job_id}/mask")
+def get_mesh_conditioned_mask(job_id: str):
+    path = _job_dir(job_id)
+    mask_path = path / "segmentation-mask.png"
+    if not mask_path.is_file():
+        raise HTTPException(status_code=404, detail="Segmentation mask is not available")
+    return FileResponse(mask_path, media_type="image/png")
