@@ -4,7 +4,7 @@
 /* Stop-motion capture workflow */
 .project-title input{display:block;width:230px;margin-top:3px;padding:4px 7px;text-align:center;background:#111519;border:1px solid #3a424b;border-radius:4px;color:#e7e9eb;font-size:12px}
 .capture-panel{display:flex;flex-direction:column;gap:0}
-.camera-preview{position:relative;width:100%;aspect-ratio:4/3;overflow:hidden;border:1px solid #414951;border-radius:6px;background:#090b0d}
+.camera-preview{position:relative;display:block;flex:0 0 auto;width:100%;aspect-ratio:4/3;min-height:120px;overflow:hidden;border:1px solid #414951;border-radius:6px;background:#090b0d}
 .camera-preview video,.camera-preview img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .camera-preview video{z-index:1}
 .camera-preview .video-hidden{visibility:hidden}
