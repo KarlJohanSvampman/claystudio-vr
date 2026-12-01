@@ -20,6 +20,7 @@ export function ScanStudio() {
   const [turntableRpm, setTurntableRpm] = useState(0.25)
   const [autoCapture, setAutoCapture] = useState(false)
   const autoHasCapturedRef = useRef(false)
+  const lastAutoCaptureAtRef = useRef<number | null>(null)
   const [objectHeightMm, setObjectHeightMm] = useState(170)
   const [lighting, setLighting] = useState<LightingAssessment>({ status: 'calibrating', brightness: 0, darkFraction: 0, clippedFraction: 0, unevenness: 0, change: 0, darkestZone: 'centre', tileLevels: Array(9).fill(0) })
   const [objectRegion, setObjectRegion] = useState<ObjectRegion>({ left: 18, top: 12, width: 64, height: 76 })
@@ -86,7 +87,7 @@ export function ScanStudio() {
       lightingBaselineRef.current = null; lightingSamplesRef.current = 0
       setLighting({ status: 'calibrating', brightness: 0, darkFraction: 0, clippedFraction: 0, unevenness: 0, change: 0, darkestZone: 'centre', tileLevels: Array(9).fill(0) })
       setSavedScans(current => [{ id: created.id, name: created.name, status: created.status, image_count: 0, created_at: new Date().toISOString() }, ...current])
-      setRing('equator'); setStep(0); setTurntablePhase('background'); setAutoCapture(false); autoHasCapturedRef.current = false
+      setRing('equator'); setStep(0); setTurntablePhase('background'); setAutoCapture(false); autoHasCapturedRef.current = false; lastAutoCaptureAtRef.current = null
       setMessage(captureMode === 'turntable' ? 'Scan session created. Connect your fixed camera and begin the empty-platform reference pass.' : 'Scan session created. Connect your camera and follow the angle guide.')
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not create scan')
@@ -307,8 +308,9 @@ export function ScanStudio() {
     if (capturedCount >= 24) { setAutoCapture(false); return }
     if (busy) return
     const intervalMs = 60000 / (turntableRpm * 24)
-    const delay = autoHasCapturedRef.current ? intervalMs : 0
-    const timer = window.setTimeout(() => { autoHasCapturedRef.current = true; void captureView() }, delay)
+    const elapsed = lastAutoCaptureAtRef.current === null ? intervalMs : Date.now() - lastAutoCaptureAtRef.current
+    const delay = autoHasCapturedRef.current ? Math.max(0, intervalMs - elapsed) : 0
+    const timer = window.setTimeout(() => { autoHasCapturedRef.current = true; lastAutoCaptureAtRef.current = Date.now(); void captureView() }, delay)
     return () => window.clearTimeout(timer)
   }, [autoCapture, captureMode, cameraReady, scan?.id, scan?.status, turntablePhase, backgroundCount, turntableObjectCount, busy, step, turntableRpm])
 
@@ -451,7 +453,7 @@ export function ScanStudio() {
               <input id="turntable-rpm" type="range" min="0.10" max="2.00" step="0.05" value={turntableRpm} onChange={event => setTurntableRpm(Number(event.target.value))} disabled={autoCapture}/>
               <small>24 photos per revolution · capture interval {(60 / (turntableRpm * 24)).toFixed(2)} seconds. The app does not control the motor; set its speed to match.</small>
               <div className="turntable-auto-actions">
-                {!autoCapture ? <button className="capture-button" onClick={() => { autoHasCapturedRef.current = false; setAutoCapture(true); setMessage('Automatic capture armed. Run the platform at the selected speed, with its front mark aligned. The first photo is taken immediately.') }} disabled={!cameraReady || busy || (turntablePhase === 'background' ? backgroundCount >= 24 : turntableObjectCount >= 24)}>▶ {turntablePhase === 'background' ? 'Start auto background capture' : 'Start auto object capture'}</button> : <button className="secondary-button" onClick={() => setAutoCapture(false)}>Ⅱ Pause auto capture</button>}
+                {!autoCapture ? <button className="capture-button" onClick={() => { setAutoCapture(true); setMessage('Automatic capture armed. Run the platform at the selected speed, with its front mark aligned. The first photo is taken immediately.') }} disabled={!cameraReady || busy || (turntablePhase === 'background' ? backgroundCount >= 24 : turntableObjectCount >= 24)}>▶ {turntablePhase === 'background' ? 'Start auto background capture' : 'Start auto object capture'}</button> : <button className="secondary-button" onClick={() => setAutoCapture(false)}>Ⅱ Pause auto capture</button>}
                 {autoCapture && <button className="secondary-button" onClick={() => { setAutoCapture(false); autoHasCapturedRef.current = false }}>■ Stop & reset auto capture</button>}
               </div>
               <small className="turntable-auto-state">{autoCapture ? 'AUTO CAPTURE RUNNING · stops automatically after 24 views' : 'Align the front mark before starting. Manual capture is still available.'}</small>
