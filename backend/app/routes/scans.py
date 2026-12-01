@@ -287,7 +287,7 @@ def _run_colmap(scan_id: str) -> None:
         feature_command = [
             binary, "feature_extractor", "--database_path", str(database),
             "--image_path", str(images_dir), "--ImageReader.single_camera", "1",
-            "--FeatureExtraction.use_gpu", "0",
+            "--SiftExtraction.use_gpu", "0",
             "--SiftExtraction.max_num_features", "8192",
         ]
         if manifest.get("capture_mode") == "turntable":
