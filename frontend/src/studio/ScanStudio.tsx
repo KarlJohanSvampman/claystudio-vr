@@ -261,7 +261,7 @@ export function ScanStudio() {
         setScan(current => current ? { ...current, background_images: [...(current.background_images ?? []).filter(item => !(item.angle === angle && item.ring === ring)), result.background] } : current)
         const nextStep = step + 1
         setStep(nextStep % ringSteps)
-        setMessage(`Saved empty-platform reference at ${angle}°. Rotate the platform by 15° without moving the camera. Background pass: ${Math.min(nextStep, 24)} / 24.`)
+        setMessage(`Saved empty-platform reference at ${angle}°. Automatic capture progress: ${Math.min(nextStep, 24)} / 24.`)
         if (nextStep >= 24) { setAutoCapture(false); setMessage('Empty-platform reference pass complete. Place the sculpture on the platform without moving the camera, then switch to the object pass.') }
         return
       }
@@ -471,7 +471,7 @@ export function ScanStudio() {
           </div>}
           <div className="angle-wheel" aria-label={`Capture position ${angle} degrees`}>
             {Array.from({ length: ringSteps }, (_, index) => <span key={index} className={index < ringCount ? 'angle-dot done' : index === step ? 'angle-dot current' : 'angle-dot'} style={{ transform: `rotate(${index * 360 / ringSteps}deg) translateY(-75px)` }}/>)}
-            <div className="angle-wheel-center"><strong>{totalCount}</strong><small>PHOTOS</small></div>
+            <div className="angle-wheel-center"><strong>{captureMode === 'turntable' && turntablePhase === 'background' ? backgroundCount : totalCount}</strong><small>{captureMode === 'turntable' && turntablePhase === 'background' ? 'REFERENCES' : 'PHOTOS'}</small></div>
           </div>
           <p className="muted scan-instruction">{message}</p>
           <div className="scan-tips"><strong>For a good reconstruction</strong><ul><li>Use a large diffuse key light directly above the figure, with gentle front fill; avoid hard side shadows.</li><li>Keep exposure, white balance and lights fixed for the entire photo set. Watch the live lighting indicator.</li><li>Choose a matte object with visible surface texture.</li><li>{captureMode === 'turntable' ? 'Lock the camera and rotate only the platform. Repeat the exact same 24 platform positions for both passes; keep tripod, framing, zoom, focus and lighting unchanged.' : 'Keep the object stationary; move the camera around it and avoid changing zoom.'}</li><li>Keep the figure filling most of the frame without cropping it; move closer for apple-sized face/head details and use a macro-capable lens if needed.</li><li>Overlap adjacent views by roughly 60–80%.</li><li>Use a plain, non-reflective background.</li></ul></div>
