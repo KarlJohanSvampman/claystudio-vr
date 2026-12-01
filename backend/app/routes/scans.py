@@ -296,7 +296,7 @@ def _run_colmap(scan_id: str) -> None:
             ("Feature extraction", feature_command),
             ("Feature matching", [
                 binary, "exhaustive_matcher", "--database_path", str(database),
-                "--FeatureMatching.use_gpu", "0",
+                "--SiftMatching.use_gpu", "0",
             ]),
             ("Sparse reconstruction", [
                 binary, "mapper", "--database_path", str(database),
