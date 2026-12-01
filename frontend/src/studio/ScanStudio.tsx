@@ -451,10 +451,10 @@ export function ScanStudio() {
             <div className="turntable-auto-controls">
               <label htmlFor="turntable-rpm">Turntable speed <strong>{turntableRpm.toFixed(2)} RPM</strong></label>
               <input id="turntable-rpm" type="range" min="0.10" max="2.00" step="0.05" value={turntableRpm} onChange={event => setTurntableRpm(Number(event.target.value))} disabled={autoCapture}/>
-              <small>24 photos per revolution · capture interval {(60 / (turntableRpm * 24)).toFixed(2)} seconds. The app does not control the motor; set its speed to match.</small>
+              <small>24 photos per revolution · capture interval {(60 / (turntableRpm * 24)).toFixed(2)} seconds. The motor is not controlled by the app; use a slow, steady speed so each upload finishes before the next interval.</small>
               <div className="turntable-auto-actions">
                 {!autoCapture ? <button className="capture-button" onClick={() => { setAutoCapture(true); setMessage('Automatic capture armed. Run the platform at the selected speed, with its front mark aligned. The first photo is taken immediately.') }} disabled={!cameraReady || busy || (turntablePhase === 'background' ? backgroundCount >= 24 : turntableObjectCount >= 24)}>▶ {turntablePhase === 'background' ? 'Start auto background capture' : 'Start auto object capture'}</button> : <button className="secondary-button" onClick={() => setAutoCapture(false)}>Ⅱ Pause auto capture</button>}
-                {autoCapture && <button className="secondary-button" onClick={() => { setAutoCapture(false); autoHasCapturedRef.current = false }}>■ Stop & reset auto capture</button>}
+                {autoCapture && <button className="secondary-button" onClick={() => { setAutoCapture(false); autoHasCapturedRef.current = false; lastAutoCaptureAtRef.current = null }}>■ Stop & reset auto capture</button>}
               </div>
               <small className="turntable-auto-state">{autoCapture ? 'AUTO CAPTURE RUNNING · stops automatically after 24 views' : 'Align the front mark before starting. Manual capture is still available.'}</small>
             </div>
